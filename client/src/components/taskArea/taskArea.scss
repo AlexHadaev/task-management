@@ -1,0 +1,35 @@
+.task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.task-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: -5px;
+  padding: 5px;
+  border: 1px solid transparent;
+  border-left: 3px solid #6069ff;
+  border-radius: 12px;
+  transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+
+  &-heading.draggable-category {
+    cursor: grab;
+    border-radius: 7px;
+    transition: background .15s ease, box-shadow .15s ease, opacity .15s ease;
+    height: 25px;
+  }
+}
+
+.task-timer-elapsed {
+  flex: 0 0 auto;
+  color: #e36978;
+  font: 600 10px 'DM Sans', sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  width: 50px;
+}
+
+

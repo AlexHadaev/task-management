@@ -1,0 +1,86 @@
+import HttpError from "../errors/http-error.js";
+import express from "express";
+
+const taskStatuses = new Set(['todo', 'in_progress', 'done']);
+const taskPriorities = new Set(['low', 'medium', 'high']);
+
+class ValidateService {
+    ensureIntegerId(value, label) {
+        const id = Number(value);
+        if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, `Некорректный ${label}`);
+        return id;
+    }
+
+    isValidDateOnly(value) {
+        if (value === null) return true;
+        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const date = new Date(`${value}T00:00:00.000Z`);
+        return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    }
+
+    validateProject(body, partial = false) {
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Ожидается объект проекта');
+        const result = {};
+        if (!partial || Object.hasOwn(body, 'name')) {
+            if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 120) {
+                throw new HttpError(400, 'Название проекта должно содержать от 1 до 120 символов');
+            }
+            result.name = body.name.trim();
+        }
+        if (Object.hasOwn(body, 'description')) {
+            if (typeof body.description !== 'string' || body.description.length > 2000) {
+                throw new HttpError(400, 'Описание проекта не должно превышать 2000 символов');
+            }
+            result.description = body.description.trim();
+        }
+        if (Object.hasOwn(body, 'color')) {
+            if (typeof body.color !== 'string' || !/^#[\da-fA-F]{6}$/.test(body.color)) {
+                throw new HttpError(400, 'Цвет проекта должен быть в формате #RRGGBB');
+            }
+            result.color = body.color;
+        }
+        return result;
+    }
+
+    validateTask(body, partial = false) {
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Ожидается объект задачи');
+        const result = {};
+        if (!partial || Object.hasOwn(body, 'title')) {
+            if (typeof body.title !== 'string' || !body.title.trim() || body.title.trim().length > 200) {
+                throw new HttpError(400, 'Название задачи должно содержать от 1 до 200 символов');
+            }
+            result.title = body.title.trim();
+        }
+        if (Object.hasOwn(body, 'description')) {
+            if (typeof body.description !== 'string' || body.description.length > 10000) {
+                throw new HttpError(400, 'Описание задачи не должно превышать 10000 символов');
+            }
+            result.description = body.description.trim();
+        }
+        if (Object.hasOwn(body, 'status')) {
+            if (!taskStatuses.has(body.status)) throw new HttpError(400, 'Некорректный статус задачи');
+            result.status = body.status;
+        }
+        if (Object.hasOwn(body, 'priority')) {
+            if (!taskPriorities.has(body.priority)) throw new HttpError(400, 'Некорректный приоритет задачи');
+            result.priority = body.priority;
+        }
+        if (Object.hasOwn(body, 'dueDate')) {
+            if (!isValidDateOnly(body.dueDate)) throw new HttpError(400, 'Дата выполнения должна быть в формате ГГГГ-ММ-ДД');
+            result.dueDate = body.dueDate;
+        }
+        if (Object.hasOwn(body, 'projectId')) {
+            result.projectId = ensureIntegerId(body.projectId, 'идентификатор проекта');
+        }
+        if (Object.hasOwn(body, 'categoryId')) {
+            result.categoryId = body.categoryId === null
+                ? null
+                : ensureIntegerId(body.categoryId, 'идентификатор категории');
+        }
+        return result;
+    }
+
+
+}
+
+export default new ValidateService();
