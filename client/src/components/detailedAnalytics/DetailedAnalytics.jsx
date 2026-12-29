@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { observer } from 'mobx-react-lite';
-import { formatDuration } from '../../utils/utils.js';
+import { formatDuration, formatCompactDuration } from '../../utils/utils.js';
 import { filterReportByProject, getDailyBreakdown } from '../../utils/analytics.js';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -12,13 +12,6 @@ const monthYearLabel = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: '
 const timeLabel = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
-function formatCompactDuration(durationMs) {
-    const totalMinutes = Math.floor(durationMs / 60000);
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    if (hours) return `${hours}ч ${minutes}м`;
-    return minutes ? `${minutes}м` : '—';
-}
 
 export const DetailedAnalytics = observer(({
                                                store,

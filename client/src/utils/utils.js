@@ -16,3 +16,11 @@ export const formatClockDuration = (durationMs) => {
     const seconds = totalSeconds % 60;
     return [hours, minutes, seconds].map((value) => String(value).padStart(2, '0')).join(':');
 }
+
+export const formatCompactDuration = (durationMs) => {
+    const totalMinutes = Math.floor(durationMs / 60000);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours) return `${hours}ч ${minutes}м`;
+    return minutes ? `${minutes}м` : '—';
+}

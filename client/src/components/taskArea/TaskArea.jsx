@@ -8,7 +8,6 @@ export const TaskArea = observer(({
                              setNewTaskTitle,
                              store,
                              now,
-
                          }) => {
     const [editingTaskId, setEditingTaskId] = useState(null);
     const [taskDraft, setTaskDraft] = useState(null);
