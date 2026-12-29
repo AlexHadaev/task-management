@@ -1,5 +1,6 @@
 import {formatDuration} from "../../utils/utils.js";
 import { observer } from 'mobx-react-lite';
+import { Link } from 'react-router-dom';
 
 export const ReportPanel = observer(({
                                 store,
@@ -87,6 +88,9 @@ export const ReportPanel = observer(({
 
             <div className="report-footer"><span className="report-footer-icon">↗</span> Отчёт обновляется автоматически
             </div>
+            <Link className="report-details-link" to="/analytics">
+                Подробная аналитика по проектам <span aria-hidden="true">→</span>
+            </Link>
         </aside>
 
     )

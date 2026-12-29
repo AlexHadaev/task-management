@@ -1,7 +1,10 @@
 import {sequelize} from '../db/db.js';
 import { Op } from 'sequelize';
 import {defineModels} from '../db/models.js';
+import validateService from "../services/validate-service.js";
+import HttpError from "../errors/http-error.js";
 
+const {ensureIntegerId, validateTask} = validateService;
 const {Project, Category, Task, TimeEntry, TimerState} = defineModels(sequelize);
 class TaskControllers {
     getAllTasks = async (req, res) => {
