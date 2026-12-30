@@ -21,6 +21,16 @@ export function defineModels(sequelize) {
       defaultValue: 1,
       unique: true,
     },
+    status: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      defaultValue: 'pending',
+    },
+    role: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      defaultValue: 'user',
+    },
   });
 
   const Project = sequelize.define('Project', {
@@ -38,6 +48,10 @@ export function defineModels(sequelize) {
       type: DataTypes.STRING(7),
       allowNull: false,
       defaultValue: '#6c63ff',
+    },
+    ownerId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
     },
   });
 
@@ -66,6 +80,10 @@ export function defineModels(sequelize) {
       type: DataTypes.TEXT,
       allowNull: false,
       defaultValue: '',
+    },
+    imageData: {
+      type: DataTypes.TEXT,
+      allowNull: true,
     },
     status: {
       type: DataTypes.ENUM('todo', 'in_progress', 'done'),
@@ -97,6 +115,10 @@ export function defineModels(sequelize) {
       type: DataTypes.DATE,
       allowNull: true,
     },
+    userId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
   });
 
   const TimerState = sequelize.define('TimerState', {
@@ -109,8 +131,31 @@ export function defineModels(sequelize) {
       type: DataTypes.INTEGER,
       allowNull: true,
     },
+    userId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      unique: true,
+    },
   }, { timestamps: false });
 
+  const ProjectAccess = sequelize.define('ProjectAccess', {
+    status: {
+      type: DataTypes.STRING(20),
+      allowNull: false,
+      defaultValue: 'pending',
+    },
+  }, {
+    indexes: [{ unique: true, fields: ['projectId', 'userId'] }],
+  });
+
+  User.hasMany(Project, { as: 'ownedProjects', foreignKey: 'ownerId' });
+  Project.belongsTo(User, { as: 'owner', foreignKey: 'ownerId' });
+  User.belongsToMany(Project, { through: ProjectAccess, as: 'accessibleProjects', foreignKey: 'userId' });
+  Project.belongsToMany(User, { through: ProjectAccess, as: 'members', foreignKey: 'projectId' });
+  Project.hasMany(ProjectAccess, { as: 'accessRequests', foreignKey: 'projectId', onDelete: 'CASCADE' });
+  ProjectAccess.belongsTo(Project, { as: 'project', foreignKey: 'projectId' });
+  User.hasMany(ProjectAccess, { as: 'projectAccessRequests', foreignKey: 'userId', onDelete: 'CASCADE' });
+  ProjectAccess.belongsTo(User, { as: 'user', foreignKey: 'userId' });
   Project.hasMany(Task, { as: 'tasks', foreignKey: { name: 'projectId', allowNull: false, onDelete: 'CASCADE' }, onDelete: 'CASCADE' });
   Task.belongsTo(Project, { as: 'project', foreignKey: { name: 'projectId', allowNull: false, onDelete: 'CASCADE' } });
   Project.hasMany(Category, { as: 'categories', foreignKey: { name: 'projectId', allowNull: false, onDelete: 'CASCADE' }, onDelete: 'CASCADE' });
@@ -119,6 +164,10 @@ export function defineModels(sequelize) {
   Task.belongsTo(Category, { as: 'category', foreignKey: { name: 'categoryId', allowNull: true, onDelete: 'SET NULL' } });
   Task.hasMany(TimeEntry, { as: 'timeEntries', foreignKey: { name: 'taskId', allowNull: false, onDelete: 'CASCADE' }, onDelete: 'CASCADE' });
   TimeEntry.belongsTo(Task, { as: 'task', foreignKey: { name: 'taskId', allowNull: false, onDelete: 'CASCADE' } });
+  User.hasMany(TimeEntry, { as: 'timeEntries', foreignKey: 'userId' });
+  TimeEntry.belongsTo(User, { as: 'user', foreignKey: 'userId' });
+  User.hasOne(TimerState, { as: 'timerState', foreignKey: 'userId' });
+  TimerState.belongsTo(User, { as: 'user', foreignKey: 'userId' });
 
-  return { User, Project, Category, Task, TimeEntry, TimerState };
+  return { User, Project, Category, Task, TimeEntry, TimerState, ProjectAccess };
 }

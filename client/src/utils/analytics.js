@@ -41,11 +41,24 @@ export function filterReportByProject(report, projectId) {
 
   const projectIdNumber = Number(projectId);
   const byProject = report.byProject.filter((project) => Number(project.projectId) === projectIdNumber);
+  const users = new Map();
+  const entries = report.entries.filter((entry) => Number(entry.projectId) === projectIdNumber);
+  entries.forEach((entry) => {
+    const userId = entry.userId ?? null;
+    const user = users.get(userId) ?? {
+      userId,
+      userName: entry.userName || (userId === null ? 'Без пользователя' : `Пользователь ${userId}`),
+      durationMs: 0,
+    };
+    user.durationMs += Number(entry.durationMs) || 0;
+    users.set(userId, user);
+  });
   return {
     ...report,
     totalMs: byProject.reduce((total, project) => total + project.durationMs, 0),
     byProject,
+    byUser: [...users.values()].sort((a, b) => b.durationMs - a.durationMs),
     byTask: report.byTask.filter((task) => Number(task.projectId) === projectIdNumber),
-    entries: report.entries.filter((entry) => Number(entry.projectId) === projectIdNumber),
+    entries,
   };
 }

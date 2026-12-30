@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useEffect, useState} from "react";
 import { observer } from 'mobx-react-lite';
 import { formatClockDuration } from '../../utils/utils.js';
 import './taskArea.scss';
@@ -18,8 +18,22 @@ export const TaskArea = observer(({
     const [editingCategoryName, setEditingCategoryName] = useState('');
     const [draggingItem, setDraggingItem] = useState(null);
     const [dragTarget, setDragTarget] = useState(null);
+    const [expandedImage, setExpandedImage] = useState(null);
     const statusLabels = { todo: 'К выполнению', in_progress: 'В работе', done: 'Готово' };
     const priorityLabels = { low: 'Низкий', medium: 'Обычный', high: 'Высокий' };
+    const getTaskImages = (task) => {
+        if (!task?.imageData) return [];
+        if (Array.isArray(task.imageData)) return task.imageData;
+        if (typeof task.imageData !== 'string') return [];
+        try {
+            const parsed = JSON.parse(task.imageData);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return /^data:image\/(jpeg|png|webp);base64,/i.test(task.imageData)
+                ? [task.imageData]
+                : [];
+        }
+    };
 
     const selectedProject = store.projects.find((project) => project.id === selectedProjectId);
     const composerProjectId = Number(newTaskProjectId || selectedProjectId || store.projects[0]?.id) || null;
@@ -76,6 +90,7 @@ export const TaskArea = observer(({
         const saved = await store.updateTask(taskId, {
             title: taskDraft.title,
             description: taskDraft.description,
+            imageData: taskDraft.images.length ? JSON.stringify(taskDraft.images) : null,
             dueDate: taskDraft.dueDate || null,
             priority: taskDraft.priority,
             categoryId: taskDraft.categoryId ? Number(taskDraft.categoryId) : null,
@@ -181,6 +196,59 @@ export const TaskArea = observer(({
     };
 
     const updateTaskDraft = (key, value) => setTaskDraft((draft) => ({ ...draft, [key]: value }));
+    const handleTaskImages = (event) => {
+        const files = Array.from(event.target.files || []);
+        event.target.value = '';
+        if (!files.length) return;
+        const validFiles = files.filter((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type));
+        if (validFiles.length !== files.length) {
+            store.error = 'Выберите только изображения JPEG, PNG или WebP';
+            return;
+        }
+        if (validFiles.some((file) => file.size > 5 * 1024 * 1024)) {
+            store.error = 'Размер каждого изображения не должен превышать 5 МБ';
+            return;
+        }
+        const availableSlots = 10 - (taskDraft?.images?.length || 0);
+        if (availableSlots <= 0) {
+            store.error = 'К задаче можно прикрепить не более 10 изображений';
+            return;
+        }
+        validFiles.slice(0, availableSlots).forEach((file) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const image = new Image();
+                image.onload = () => {
+                    const maxSize = 1200;
+                    const scale = Math.min(1, maxSize / Math.max(image.width, image.height));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(image.width * scale));
+                    canvas.height = Math.max(1, Math.round(image.height * scale));
+                    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+                    const imageData = canvas.toDataURL('image/jpeg', 0.82);
+                    if (imageData.length > 900000) {
+                        store.error = 'Изображение слишком велико после обработки';
+                        return;
+                    }
+                    setTaskDraft((draft) => ({
+                        ...draft,
+                        images: [...(draft.images || []), imageData].slice(0, 10),
+                    }));
+                };
+                image.src = reader.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    };
+
+    useEffect(() => {
+        if (!expandedImage) return undefined;
+        const handleKeyDown = (event) => {
+            if (event.key === 'Escape') setExpandedImage(null);
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [expandedImage]);
 
 
     return (
@@ -441,6 +509,7 @@ export const TaskArea = observer(({
                                             setTaskDraft({
                                                 title: task.title,
                                                 description: task.description || '',
+                                                images: getTaskImages(task),
                                                 dueDate: task.dueDate || '',
                                                 priority: task.priority,
                                                 categoryId: task.categoryId || '',
@@ -463,6 +532,31 @@ export const TaskArea = observer(({
                           value={taskDraft.description}
                           onChange={(event) => updateTaskDraft('description', event.target.value)}
                       />
+                                    <div className="task-image-editor">
+                                        {!!taskDraft.images?.length && (
+                                            <div className="task-image-preview-list">
+                                                {taskDraft.images.map((image, index) => (
+                                                    <div className="task-image-preview" key={`${index}-${image.slice(-16)}`}>
+                                                        <img src={image} alt={`Изображение задачи ${index + 1}`}/>
+                                                        <button
+                                                            type="button"
+                                                            title="Удалить изображение"
+                                                            onClick={() => setTaskDraft((draft) => ({
+                                                                ...draft,
+                                                                images: draft.images.filter((_, imageIndex) => imageIndex !== index),
+                                                            }))}
+                                                        >×</button>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                        <label className={`task-image-upload ${taskDraft.images?.length >= 10 ? 'is-disabled' : ''}`}>
+                                            <input type="file" accept="image/jpeg,image/png,image/webp"
+                                                   multiple disabled={taskDraft.images?.length >= 10}
+                                                   onChange={handleTaskImages}/>
+                                            <span>＋ Добавить изображения</span>
+                                        </label>
+                                    </div>
                                     <label>Срок <input type="date" value={taskDraft.dueDate}
                                                        onChange={(event) => updateTaskDraft('dueDate', event.target.value)}/></label>
                                     <label>Приоритет
@@ -486,11 +580,31 @@ export const TaskArea = observer(({
                                     </button>
                                 </div>
                             ) : (
-                                <div className="task-meta">
-                                    {task.description && <span className="task-description">{task.description}</span>}
-                                    {task.dueDate && <span
-                                        className="due-date">◷ {new Intl.DateTimeFormat('ru-RU').format(new Date(`${task.dueDate}T00:00:00`))}</span>}
-                                </div>
+                                <>
+                                    <div className="task-meta">
+                                        {task.description && <span className="task-description">{task.description}</span>}
+                                        {task.dueDate && <span
+                                            className="due-date">◷ {new Intl.DateTimeFormat('ru-RU').format(new Date(`${task.dueDate}T00:00:00`))}</span>}
+                                    </div>
+                                    {getTaskImages(task).length > 0 && (
+                                        <div className="task-image">
+                                            {getTaskImages(task).map((image, index) => (
+                                                <button
+                                                    type="button"
+                                                    className="task-image-expand"
+                                                    key={`${index}-${image.slice(-16)}`}
+                                                    onClick={() => setExpandedImage({
+                                                        src: image,
+                                                        alt: `Изображение задачи ${task.title}, ${index + 1}`,
+                                                    })}
+                                                    title="Открыть изображение"
+                                                >
+                                                    <img src={image} alt={`Изображение задачи ${task.title}, ${index + 1}`}/>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </>
                             )}
                         </article>
                     );
@@ -498,6 +612,27 @@ export const TaskArea = observer(({
                     </div>
                 ))}
             </div>
+            {expandedImage && (
+                <div
+                    className="task-image-modal"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Просмотр изображения задачи"
+                    onClick={() => setExpandedImage(null)}
+                >
+                    <button
+                        type="button"
+                        className="task-image-modal-close"
+                        aria-label="Закрыть просмотр"
+                        onClick={() => setExpandedImage(null)}
+                    >×</button>
+                    <img
+                        src={expandedImage.src}
+                        alt={expandedImage.alt}
+                        onClick={(event) => event.stopPropagation()}
+                    />
+                </div>
+            )}
         </section>
 
     )

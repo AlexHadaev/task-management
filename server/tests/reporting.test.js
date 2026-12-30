@@ -7,11 +7,13 @@ const task = { id: 12, title: 'Задача', project };
 
 test('отчёт учитывает только пересечение завершённой записи с границами периода', () => {
   const report = calculateReport([
-    { id: 1, startedAt: '2025-01-05T23:00:00.000Z', endedAt: '2025-01-06T02:00:00.000Z', task },
+    { id: 1, userId: 5, user: { id: 5, name: 'Пользователь А' }, startedAt: '2025-01-05T23:00:00.000Z', endedAt: '2025-01-06T02:00:00.000Z', task },
   ], '2025-01-06T00:00:00.000Z', '2025-01-06T01:00:00.000Z');
 
   assert.equal(report.totalMs, 60 * 60 * 1000);
   assert.equal(report.byProject[0].durationMs, report.totalMs);
+  assert.deepEqual(report.byUser[0], { userId: 5, userName: 'Пользователь А', durationMs: report.totalMs });
+  assert.equal(report.entries[0].userId, 5);
   assert.equal(report.byTask[0].taskId, 12);
 });
 

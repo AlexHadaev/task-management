@@ -8,6 +8,9 @@ export class TaskStore {
   activeTimer = null;
   report = null;
   reportRange = null;
+  reportScope = null;
+  reportUserId = null;
+  reportRequestId = 0;
   error = '';
   loading = false;
 
@@ -69,7 +72,7 @@ export class TaskStore {
     return this.runRequest(async () => {
       const { data } = await api.patch(`/projects/${id}`, values);
       runInAction(() => {
-        this.projects = this.projects.map((project) => project.id === id ? data : project);
+        this.projects = this.projects.map((project) => project.id === id ? { ...project, ...data } : project);
         this.tasks = this.tasks.map((task) => task.projectId === id
           ? { ...task, project: { ...task.project, ...data } }
           : task);
@@ -205,7 +208,9 @@ export class TaskStore {
     return this.runRequest(async () => {
       await api.post('/timer/start', { taskId });
       await this.loadTimer();
-      if (this.reportRange) await this.loadReport(this.reportRange.from, this.reportRange.to);
+      if (this.reportRange) {
+        await this.loadReport(this.reportRange.from, this.reportRange.to, this.reportRange.scope, this.reportRange.userId);
+      }
     });
   }
 
@@ -220,17 +225,31 @@ export class TaskStore {
           : task);
       });
       await this.loadTasks();
-      if (this.reportRange) await this.loadReport(this.reportRange.from, this.reportRange.to);
+      if (this.reportRange) {
+        await this.loadReport(this.reportRange.from, this.reportRange.to, this.reportRange.scope, this.reportRange.userId);
+      }
     });
   }
 
-  async loadReport(from, to) {
-    runInAction(() => { this.reportRange = { from, to }; });
+  async loadReport(from, to, scope = 'self', userId = null) {
+    const requestId = ++this.reportRequestId;
+    const selectedUserId = userId === null ? null : Number(userId);
+    if (this.reportScope !== scope || this.reportUserId !== selectedUserId) this.report = null;
+    runInAction(() => { this.reportRange = { from, to, scope, userId: selectedUserId }; });
     try {
-      const { data } = await api.get('/reports', { params: { from, to } });
-      runInAction(() => { this.report = data; });
+      const params = { from, to, scope };
+      if (selectedUserId !== null) params.userId = selectedUserId;
+      const { data } = await api.get('/reports', { params });
+      runInAction(() => {
+        if (requestId !== this.reportRequestId) return;
+        this.report = data;
+        this.reportScope = scope;
+        this.reportUserId = selectedUserId;
+      });
     } catch (error) {
-      runInAction(() => { this.error = getErrorMessage(error); });
+      runInAction(() => {
+        if (requestId === this.reportRequestId) this.error = getErrorMessage(error);
+      });
     }
   }
 }

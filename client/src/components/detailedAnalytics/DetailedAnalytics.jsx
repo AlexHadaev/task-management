@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { formatDuration, formatCompactDuration } from '../../utils/utils.js';
 import { filterReportByProject, getDailyBreakdown } from '../../utils/analytics.js';
 import { Link, useSearchParams } from 'react-router-dom';
+import { api, getErrorMessage } from '../../api/api.js';
+import { Context } from '../../main.jsx';
 import './detailedAnalytics.scss';
 
 const dateLabel = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -23,8 +25,21 @@ export const DetailedAnalytics = observer(({
                                                setPeriodOffset,
                                                periodLabel
                                            }) => {
-    const report = store.report;
+    const report = store.reportScope === 'all' ? store.report : null;
     const [searchParams, setSearchParams] = useSearchParams();
+    const { authStore: currentAuthStore } = useContext(Context);
+    const isAdmin = currentAuthStore.user?.role === 'admin';
+    const currentUserId = currentAuthStore.user?.id;
+    const [users, setUsers] = useState([]);
+    const [usersError, setUsersError] = useState('');
+    const requestedUserParam = searchParams.get('userId');
+    const requestedUserId = requestedUserParam && /^\d+$/.test(requestedUserParam)
+        ? Number(requestedUserParam)
+        : null;
+    const selectedUserId = Number.isSafeInteger(requestedUserId) && requestedUserId > 0
+        && (isAdmin || requestedUserId === currentUserId)
+        ? requestedUserId
+        : null;
     const projectParam = Number(searchParams.get('projectId'));
     const selectedProjectId = Number.isSafeInteger(projectParam) && projectParam > 0 ? projectParam : null;
     const visibleReport = useMemo(() => filterReportByProject(report, selectedProjectId), [report, selectedProjectId]);
@@ -45,12 +60,32 @@ export const DetailedAnalytics = observer(({
     const [visibleSessionCount, setVisibleSessionCount] = useState(INITIAL_SESSION_COUNT);
     useEffect(() => {
         setVisibleSessionCount(INITIAL_SESSION_COUNT);
-    }, [selectedProjectId, periodType, report]);
+    }, [selectedProjectId, selectedUserId, periodType, report]);
+    useEffect(() => {
+        if (!isAdmin) return undefined;
+        let isCurrent = true;
+        setUsersError('');
+        api.get('/admin/users')
+            .then(({ data }) => {
+                if (isCurrent) setUsers(data);
+            })
+            .catch((error) => {
+                if (isCurrent) setUsersError(getErrorMessage(error));
+            });
+        return () => { isCurrent = false; };
+    }, [isAdmin]);
+    useEffect(() => {
+        if (isAdmin || !requestedUserId || requestedUserId === currentUserId) return;
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('userId');
+        setSearchParams(nextParams, { replace: true });
+    }, [currentUserId, isAdmin, requestedUserId, searchParams, setSearchParams]);
     const totalMs = visibleReport?.totalMs || 0;
     const averageSessionMs = entries.length ? totalMs / entries.length : 0;
     const busiestDay = daily.reduce((best, day) => day.durationMs > (best?.durationMs || 0) ? day : best, null);
     const maxDailyMs = Math.max(1, ...daily.map((day) => day.durationMs));
     const maxProjectMs = Math.max(1, ...(visibleReport?.byProject || []).map((project) => project.durationMs));
+    const maxUserMs = Math.max(1, ...(visibleReport?.byUser || []).map((user) => user.durationMs));
     const recentEntries = [...entries].sort((first, second) =>
         new Date(second.startedAt) - new Date(first.startedAt));
     const displayedEntries = recentEntries.slice(0, visibleSessionCount);
@@ -60,13 +95,19 @@ export const DetailedAnalytics = observer(({
         else nextParams.delete('projectId');
         setSearchParams(nextParams);
     };
+    const setSelectedUser = (event) => {
+        const nextParams = new URLSearchParams(searchParams);
+        if (event.target.value) nextParams.set('userId', event.target.value);
+        else nextParams.delete('userId');
+        setSearchParams(nextParams);
+    };
 
     return (
         <section className="analytics-view">
             <div className="analytics-page-heading">
                 <Link className="analytics-back" to="/">← К задачам</Link>
                 <span className="eyebrow">АНАЛИТИКА</span>
-                <h1>Подробная аналитика по проектам</h1>
+                <h1>Подробная аналитика</h1>
                 <p>{periodLabel}</p>
             </div>
 
@@ -90,6 +131,17 @@ export const DetailedAnalytics = observer(({
                         ))}
                     </select>
                 </label>
+                <label className="analytics-project-filter">
+                    <span>Пользователь</span>
+                    <select value={selectedUserId || ''} onChange={setSelectedUser}>
+                        <option value="">Все пользователи</option>
+                        {isAdmin ? users.map((user) => (
+                            <option key={user.id} value={user.id}>{user.name}</option>
+                        )) : currentAuthStore.user && (
+                            <option value={currentUserId}>{currentAuthStore.user.name} (вы)</option>
+                        )}
+                    </select>
+                </label>
                 <div className="period-control">
                     <button
                         onClick={() => setPeriodOffset((offset) => offset - 1)}
@@ -104,6 +156,7 @@ export const DetailedAnalytics = observer(({
                     >›</button>
                 </div>
             </div>
+            {usersError && <p className="auth-error" role="alert">{usersError}</p>}
 
             {!report ? (
                 <div className="analytics-empty">Загружаем аналитику…</div>
@@ -195,6 +248,31 @@ export const DetailedAnalytics = observer(({
                             ) : <p className="analytics-empty">Нет данных за этот период.</p>}
                         </section>
                     </div>
+
+                    <section className="analytics-card analytics-user-breakdown">
+                        <div className="analytics-section-heading">
+                            <h2>Время по пользователям</h2>
+                            <span>{visibleReport.byUser.length}</span>
+                        </div>
+                        {visibleReport.byUser.length ? (
+                            <div className="analytics-ranking">
+                                {visibleReport.byUser.map((user) => (
+                                    <div className="analytics-rank-item" key={user.userId ?? 'anonymous'}>
+                                        <div className="analytics-rank-label">
+                                            <span>{user.userName}</span>
+                                            <strong>{formatDuration(user.durationMs)}</strong>
+                                        </div>
+                                        <div className="analytics-bar-track">
+                                            <div className="analytics-bar" style={{
+                                                width: `${user.durationMs / maxUserMs * 100}%`,
+                                                '--bar-color': '#7774e8'
+                                            }} />
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : <p className="analytics-empty">Нет данных за этот период.</p>}
+                    </section>
 
                     <div className="analytics-container">
                         <section className="analytics-card analytics-tasks">

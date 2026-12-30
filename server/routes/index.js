@@ -1,72 +1,79 @@
-import express from "express";
-import projectControllers from "../controllers/project-controllers.js";
-import categoryControllers from "../controllers/category-controllers.js";
-import taskControllers from "../controllers/task-controllers.js";
-import timerControllers from "../controllers/timer-controllers.js";
-import { sequelize } from "../db/db.js";
-import { defineModels } from "../db/models.js";
-import { createAuthControllers } from "../controllers/auth-controllers.js";
-import { createAuthenticateToken } from "../middleware/authenticate-token.js";
+import express from 'express';
+import { sequelize } from '../db/db.js';
+import { defineModels } from '../db/models.js';
+import { createAuthControllers } from '../controllers/auth-controllers.js';
+import { createAuthenticateToken } from '../middleware/authenticate-token.js';
+import ProjectControllers from '../controllers/project-controllers.js';
+import CategoryControllers from '../controllers/category-controllers.js';
+import TaskControllers from '../controllers/task-controllers.js';
+import TimerControllers from '../controllers/timer-controllers.js';
+import AccessControllers from '../controllers/access-controllers.js';
+import HttpError from '../errors/http-error.js';
 
-const defaultUserModel = defineModels(sequelize).User;
-
+const defaultModels = defineModels(sequelize);
 const asyncHandler = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 
+function requireAdmin(req, res, next) {
+  if (!req.user) return next(new HttpError(401, 'Требуется авторизация'));
+  if (req.user.role !== 'admin') return next(new HttpError(403, 'Доступ разрешён только администратору'));
+  return next();
+}
+
 export function createRouter({
-  User = defaultUserModel,
+  User,
   authUserModel,
+  models = defaultModels,
+  sequelize: database = sequelize,
   jwtSecret = process.env.JWT_SECRET,
   authRequired = true,
 } = {}) {
   const router = express.Router();
-  const resolvedUserModel = authUserModel || User;
-  const authControllers = createAuthControllers({ User: resolvedUserModel, jwtSecret });
-  const authenticateToken = createAuthenticateToken({ User: resolvedUserModel, jwtSecret });
+  const resolvedModels = { ...models, User: authUserModel || User || models.User || defaultModels.User };
+  const authControllers = createAuthControllers({ User: resolvedModels.User, jwtSecret });
+  const authenticateToken = createAuthenticateToken({ User: resolvedModels.User, jwtSecret });
+  const projects = new ProjectControllers(resolvedModels, database);
+  const categories = new CategoryControllers(resolvedModels, database);
+  const tasks = new TaskControllers(resolvedModels, database);
+  const timers = new TimerControllers(resolvedModels, database);
+  const access = new AccessControllers(resolvedModels);
 
-  router.get('/health', (req, res) => res.json({status: 'ok'}));
+  router.get('/health', (req, res) => res.json({ status: 'ok' }));
   router.post('/auth/register', asyncHandler(authControllers.register));
   router.post('/auth/login', asyncHandler(authControllers.login));
   router.get('/auth/me', asyncHandler(authenticateToken), authControllers.me);
 
   if (authRequired) router.use(asyncHandler(authenticateToken));
 
-  router.get('/projects', asyncHandler(projectControllers.getAllProjects));
+  router.get('/admin/users', requireAdmin, asyncHandler(access.listUsers));
+  router.patch('/admin/users/:id/status', requireAdmin, asyncHandler(access.updateUserStatus));
 
-  router.post('/projects', asyncHandler(projectControllers.createProject));
+  router.get('/projects/discover', asyncHandler(access.discoverProjects));
+  router.post('/projects/:id/access-request', asyncHandler(access.requestProjectAccess));
+  router.get('/access-requests/sent', asyncHandler(access.listSentRequests));
+  router.get('/access-requests/received', asyncHandler(access.listReceivedRequests));
+  router.patch('/access-requests/:projectId/:userId', asyncHandler(access.respondToRequest));
 
-  router.patch('/projects/:id', asyncHandler( projectControllers.updateProject));
+  router.get('/projects', asyncHandler(projects.getAllProjects));
+  router.post('/projects', asyncHandler(projects.createProject));
+  router.patch('/projects/:id', asyncHandler(projects.updateProject));
+  router.delete('/projects/:id', asyncHandler(projects.deleteProject));
 
-  router.delete('/projects/:id', asyncHandler(projectControllers.deleteProject));
+  router.get('/categories', asyncHandler(categories.getAllCategories));
+  router.post('/projects/:projectId/categories', asyncHandler(categories.createCategory));
+  router.put('/projects/:projectId/categories/order', asyncHandler(categories.orderCategories));
+  router.patch('/categories/:id', asyncHandler(categories.updateCategory));
+  router.delete('/categories/:id', asyncHandler(categories.deleteCategory));
 
+  router.get('/tasks', asyncHandler(tasks.getAllTasks));
+  router.post('/tasks', asyncHandler(tasks.createTask));
+  router.put('/projects/:projectId/tasks/order', asyncHandler(tasks.orderTasks));
+  router.patch('/tasks/:id', asyncHandler(tasks.updateTask));
+  router.delete('/tasks/:id', asyncHandler(tasks.deleteTask));
 
-  router.get('/categories', asyncHandler(categoryControllers.getAllCategories));
-
-  router.post('/projects/:projectId/categories', asyncHandler(categoryControllers.createCategory));
-
-  router.put('/projects/:projectId/categories/order', asyncHandler(categoryControllers.orderCategories));
-
-  router.patch('/categories/:id', asyncHandler(categoryControllers.updateCategory));
-
-  router.delete('/categories/:id', asyncHandler(categoryControllers.deleteCategory));
-
-
-  router.get('/tasks', asyncHandler(taskControllers.getAllTasks));
-
-  router.post('/tasks', asyncHandler(taskControllers.createTask));
-
-  router.put('/projects/:projectId/tasks/order', asyncHandler(taskControllers.orderTasks));
-
-  router.patch('/tasks/:id', asyncHandler(taskControllers.updateTask));
-
-  router.delete('/tasks/:id', asyncHandler(taskControllers.deleteTask));
-
-  router.get('/timer', asyncHandler(timerControllers.getTimerState));
-
-  router.post('/timer/start', asyncHandler(timerControllers.startTimer));
-
-  router.post('/timer/stop', asyncHandler(timerControllers.stopTimer));
-
-  router.get('/reports', asyncHandler(timerControllers.reportTimer));
+  router.get('/timer', asyncHandler(timers.getTimerState));
+  router.post('/timer/start', asyncHandler(timers.startTimer));
+  router.post('/timer/stop', asyncHandler(timers.stopTimer));
+  router.get('/reports', asyncHandler(timers.reportTimer));
 
   return router;
 }

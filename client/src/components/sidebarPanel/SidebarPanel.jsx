@@ -1,4 +1,7 @@
 import { observer } from 'mobx-react-lite';
+import { useContext } from 'react';
+import { Link } from 'react-router-dom';
+import { Context } from '../../main.jsx';
 
 export const SidebarPanel = observer(({
                                  selectedProjectId,
@@ -9,6 +12,9 @@ export const SidebarPanel = observer(({
                                  newProjectName,
                                  setNewProjectName
                              }) => {
+    const {authStore} = useContext(Context);
+    const selectedProject = store.projects.find((project) => project.id === selectedProjectId);
+    const projectMembers = selectedProject?.members || [];
     const saveProjectName = async (event) => {
         event.preventDefault();
         if (!editingProject?.name.trim()) return;
@@ -50,7 +56,7 @@ export const SidebarPanel = observer(({
                             <span
                                 className="project-count">{store.tasks.filter((task) => task.projectId === project.id).length}</span>
                         </button>
-                        <div className="project-actions">
+                        {project.isOwner !== false && <div className="project-actions">
                             <button
                                 title="Переименовать проект"
                                 onClick={() => setEditingProject({id: project.id, name: project.name})}
@@ -66,10 +72,14 @@ export const SidebarPanel = observer(({
                                 }}
                             >×
                             </button>
-                        </div>
+                        </div>}
                     </div>
                 ))}
             </div>
+            <nav className="sidebar-management-links" aria-label="Управление доступом">
+                <Link to="/access">Доступ к проектам <span aria-hidden="true">→</span></Link>
+                {authStore.user?.role === 'admin' && <Link to="/admin/users">Пользователи <span aria-hidden="true">→</span></Link>}
+            </nav>
 
             {editingProject && (
                 <form className="inline-edit-form" onSubmit={saveProjectName}>
@@ -96,6 +106,28 @@ export const SidebarPanel = observer(({
                 />
                 <button className="icon-button add-project" type="submit" aria-label="Добавить проект">+</button>
             </form>
+
+            {selectedProject && (
+                <section className="sidebar-project-members" aria-label={`Участники проекта ${selectedProject.name}`}>
+                    <div className="sidebar-members-label">
+                        УЧАСТНИКИ <span>{projectMembers.length}</span>
+                    </div>
+                    {projectMembers.length > 0 ? (
+                        <div className="sidebar-member-avatars">
+                            {projectMembers.map((member) => (
+                                <span
+                                    className="sidebar-member-avatar"
+                                    key={member.id}
+                                    title={member.name}
+                                    aria-label={member.name}
+                                >
+                                    {member.name.trim().split(/\s+/)[0].slice(0, 1)}
+                                </span>
+                            ))}
+                        </div>
+                    ) : <p className="sidebar-members-empty">Пока нет подписчиков</p>}
+                </section>
+            )}
 
             <div className="sidebar-tip">
                 <div className="tip-icon">✦</div>

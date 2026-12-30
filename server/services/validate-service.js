@@ -57,6 +57,35 @@ class ValidateService {
             }
             result.description = body.description.trim();
         }
+        if (Object.hasOwn(body, 'imageData')) {
+            if (body.imageData === null) {
+                result.imageData = null;
+            } else {
+                let images = body.imageData;
+                if (typeof body.imageData === 'string') {
+                    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.imageData)) {
+                        images = [body.imageData];
+                    } else {
+                        try {
+                            images = JSON.parse(body.imageData);
+                        } catch {
+                            throw new HttpError(400, 'Некорректный формат изображений задачи');
+                        }
+                    }
+                }
+                if (!Array.isArray(images) || images.length > 10) {
+                    throw new HttpError(400, 'К задаче можно прикрепить не более 10 изображений');
+                }
+                if (images.some((image) =>
+                    typeof image !== 'string'
+                    || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)
+                    || image.length > 900000
+                )) {
+                    throw new HttpError(400, 'Изображение должно быть в формате JPEG, PNG или WebP и не превышать 600 КБ');
+                }
+                result.imageData = JSON.stringify(images);
+            }
+        }
         if (Object.hasOwn(body, 'status')) {
             if (!taskStatuses.has(body.status)) throw new HttpError(400, 'Некорректный статус задачи');
             result.status = body.status;
@@ -66,16 +95,16 @@ class ValidateService {
             result.priority = body.priority;
         }
         if (Object.hasOwn(body, 'dueDate')) {
-            if (!isValidDateOnly(body.dueDate)) throw new HttpError(400, 'Дата выполнения должна быть в формате ГГГГ-ММ-ДД');
+            if (!this.isValidDateOnly(body.dueDate)) throw new HttpError(400, 'Дата выполнения должна быть в формате ГГГГ-ММ-ДД');
             result.dueDate = body.dueDate;
         }
         if (Object.hasOwn(body, 'projectId')) {
-            result.projectId = ensureIntegerId(body.projectId, 'идентификатор проекта');
+            result.projectId = this.ensureIntegerId(body.projectId, 'идентификатор проекта');
         }
         if (Object.hasOwn(body, 'categoryId')) {
             result.categoryId = body.categoryId === null
                 ? null
-                : ensureIntegerId(body.categoryId, 'идентификатор категории');
+                : this.ensureIntegerId(body.categoryId, 'идентификатор категории');
         }
         return result;
     }

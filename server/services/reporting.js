@@ -4,6 +4,7 @@ export function calculateReport(entries, from, to, now = new Date()) {
   const nowMs = new Date(now).getTime();
   const projects = new Map();
   const tasks = new Map();
+  const users = new Map();
   const reportEntries = [];
   let totalMs = 0;
 
@@ -30,8 +31,15 @@ export function calculateReport(entries, from, to, now = new Date()) {
     };
     taskTotal.durationMs += durationMs;
     tasks.set(task.id, taskTotal);
+    const userId = entry.userId ?? entry.user?.id ?? null;
+    const userName = entry.user?.name || (userId === null ? 'Без пользователя' : `Пользователь ${userId}`);
+    const userTotal = users.get(userId) ?? { userId, userName, durationMs: 0 };
+    userTotal.durationMs += durationMs;
+    users.set(userId, userTotal);
     reportEntries.push({
       entryId: entry.id,
+      userId,
+      userName,
       taskId: task.id,
       taskTitle: task.title,
       projectId: project.id,
@@ -48,6 +56,7 @@ export function calculateReport(entries, from, to, now = new Date()) {
     to: new Date(to).toISOString(),
     totalMs,
     byProject: [...projects.values()].sort((a, b) => b.durationMs - a.durationMs),
+    byUser: [...users.values()].sort((a, b) => b.durationMs - a.durationMs),
     byTask: [...tasks.values()].sort((a, b) => b.durationMs - a.durationMs),
     entries: reportEntries.sort((a, b) => new Date(a.startedAt) - new Date(b.startedAt)),
   };

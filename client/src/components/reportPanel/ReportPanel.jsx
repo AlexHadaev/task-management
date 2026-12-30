@@ -89,7 +89,7 @@ export const ReportPanel = observer(({
             <div className="report-footer"><span className="report-footer-icon">↗</span> Отчёт обновляется автоматически
             </div>
             <Link className="report-details-link" to="/analytics">
-                Подробная аналитика по проектам <span aria-hidden="true">→</span>
+                Подробная аналитика <span aria-hidden="true">→</span>
             </Link>
         </aside>
 

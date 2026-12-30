@@ -52,8 +52,8 @@ test('project filter recalculates totals and limits task and session details', (
       { taskId: 22, projectId: 2 },
     ],
     entries: [
-      { entryId: 101, projectId: 1 },
-      { entryId: 202, projectId: 2 },
+      { entryId: 101, projectId: 1, userId: 4, userName: 'Алиса', durationMs: 60000 },
+      { entryId: 202, projectId: 2, userId: 5, userName: 'Борис', durationMs: 120000 },
     ],
   };
 
@@ -63,4 +63,5 @@ test('project filter recalculates totals and limits task and session details', (
   assert.deepEqual(result.byProject.map((project) => project.projectId), [2]);
   assert.deepEqual(result.byTask.map((task) => task.taskId), [22]);
   assert.deepEqual(result.entries.map((entry) => entry.entryId), [202]);
+  assert.deepEqual(result.byUser, [{ userId: 5, userName: 'Борис', durationMs: 120000 }]);
 });
