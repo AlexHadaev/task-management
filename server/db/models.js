@@ -1,6 +1,28 @@
 import { DataTypes } from 'sequelize';
 
 export function defineModels(sequelize) {
+  const User = sequelize.define('User', {
+    name: {
+      type: DataTypes.STRING(80),
+      allowNull: false,
+    },
+    email: {
+      type: DataTypes.STRING(254),
+      allowNull: false,
+      unique: true,
+    },
+    passwordHash: {
+      type: DataTypes.STRING(60),
+      allowNull: false,
+    },
+    instanceKey: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
+      unique: true,
+    },
+  });
+
   const Project = sequelize.define('Project', {
     name: {
       type: DataTypes.STRING(120),
@@ -98,5 +120,5 @@ export function defineModels(sequelize) {
   Task.hasMany(TimeEntry, { as: 'timeEntries', foreignKey: { name: 'taskId', allowNull: false, onDelete: 'CASCADE' }, onDelete: 'CASCADE' });
   TimeEntry.belongsTo(Task, { as: 'task', foreignKey: { name: 'taskId', allowNull: false, onDelete: 'CASCADE' } });
 
-  return { Project, Category, Task, TimeEntry, TimerState };
+  return { User, Project, Category, Task, TimeEntry, TimerState };
 }

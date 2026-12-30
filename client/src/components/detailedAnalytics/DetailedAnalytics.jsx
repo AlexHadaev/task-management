@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { formatDuration, formatCompactDuration } from '../../utils/utils.js';
 import { filterReportByProject, getDailyBreakdown } from '../../utils/analytics.js';
 import { Link, useSearchParams } from 'react-router-dom';
+import './detailedAnalytics.scss';
 
 const dateLabel = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' });
 const fullDateLabel = new Intl.DateTimeFormat('ru-RU', {
@@ -11,6 +12,8 @@ const fullDateLabel = new Intl.DateTimeFormat('ru-RU', {
 const monthYearLabel = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' });
 const timeLabel = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const INITIAL_SESSION_COUNT = 5;
+const SESSION_BATCH_SIZE = 10;
 
 
 export const DetailedAnalytics = observer(({
@@ -39,6 +42,10 @@ export const DetailedAnalytics = observer(({
         ? firstCalendarMonth
         : `${firstCalendarMonth} — ${lastCalendarMonth}`;
     const entries = visibleReport?.entries || [];
+    const [visibleSessionCount, setVisibleSessionCount] = useState(INITIAL_SESSION_COUNT);
+    useEffect(() => {
+        setVisibleSessionCount(INITIAL_SESSION_COUNT);
+    }, [selectedProjectId, periodType, report]);
     const totalMs = visibleReport?.totalMs || 0;
     const averageSessionMs = entries.length ? totalMs / entries.length : 0;
     const busiestDay = daily.reduce((best, day) => day.durationMs > (best?.durationMs || 0) ? day : best, null);
@@ -46,6 +53,7 @@ export const DetailedAnalytics = observer(({
     const maxProjectMs = Math.max(1, ...(visibleReport?.byProject || []).map((project) => project.durationMs));
     const recentEntries = [...entries].sort((first, second) =>
         new Date(second.startedAt) - new Date(first.startedAt));
+    const displayedEntries = recentEntries.slice(0, visibleSessionCount);
     const setSelectedProject = (event) => {
         const nextParams = new URLSearchParams(searchParams);
         if (event.target.value) nextParams.set('projectId', event.target.value);
@@ -188,52 +196,66 @@ export const DetailedAnalytics = observer(({
                         </section>
                     </div>
 
-                    <section className="analytics-card analytics-tasks">
-                        <div className="analytics-section-heading">
-                            <h2>Время по задачам</h2>
-                            <span>{visibleReport.byTask.length}</span>
-                        </div>
-                        {visibleReport.byTask.length ? (
-                            <div className="analytics-task-list">
-                                {visibleReport.byTask.map((task, index) => (
-                                    <div className="analytics-task-row" key={task.taskId}>
-                                        <span className="analytics-rank">{index + 1}</span>
-                                        <div>
-                                            <strong>{task.taskTitle}</strong>
-                                            <small>{task.projectName}</small>
-                                        </div>
-                                        <strong>{formatDuration(task.durationMs)}</strong>
-                                    </div>
-                                ))}
+                    <div className="analytics-container">
+                        <section className="analytics-card analytics-tasks">
+                            <div className="analytics-section-heading">
+                                <h2>Время по задачам</h2>
+                                <span>{visibleReport.byTask.length}</span>
                             </div>
-                        ) : <p className="analytics-empty">Нет данных за этот период.</p>}
-                    </section>
+                            {visibleReport.byTask.length ? (
+                                <div className="analytics-task-list">
+                                    {visibleReport.byTask.map((task, index) => (
+                                        <div className="analytics-task-row" key={task.taskId}>
+                                            <span className="analytics-rank">{index + 1}</span>
+                                            <div>
+                                                <strong>{task.taskTitle}</strong>
+                                                <small>{task.projectName}</small>
+                                            </div>
+                                            <strong>{formatDuration(task.durationMs)}</strong>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : <p className="analytics-empty">Нет данных за этот период.</p>}
+                        </section>
+                        <section className="analytics-card analytics-sessions">
+                            <div className="analytics-section-heading">
+                                <h2>Сессии учёта времени</h2>
+                                <span>{entries.length}</span>
+                            </div>
+                            {recentEntries.length ? (
+                                <>
+                                    <div className="analytics-session-list">
+                                        {displayedEntries.map((entry) => (
+                                            <div className="analytics-session-row" key={entry.entryId}>
+                                                <div>
+                                                    <strong>{entry.taskTitle}</strong>
+                                                    <small>{entry.projectName}</small>
+                                                </div>
+                                                <span>{new Intl.DateTimeFormat('ru-RU', {
+                                                    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+                                                }).format(new Date(entry.startedAt))}</span>
+                                                <span>{entry.active ? 'Идёт' : entry.endedAt
+                                                    ? timeLabel.format(new Date(entry.endedAt))
+                                                    : '—'}</span>
+                                                <strong>{formatDuration(entry.durationMs)}</strong>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    {visibleSessionCount < recentEntries.length && (
+                                        <button
+                                            className="analytics-load-more"
+                                            type="button"
+                                            onClick={() => setVisibleSessionCount((count) =>
+                                                Math.min(count + SESSION_BATCH_SIZE, recentEntries.length))}
+                                        >
+                                            Показать ещё 10
+                                        </button>
+                                    )}
+                                </>
+                            ) : <p className="analytics-empty">Сессий за этот период пока нет.</p>}
+                        </section>
+                    </div>
 
-                    <section className="analytics-card analytics-sessions">
-                        <div className="analytics-section-heading">
-                            <h2>Сессии учёта времени</h2>
-                            <span>{entries.length}</span>
-                        </div>
-                        {recentEntries.length ? (
-                            <div className="analytics-session-list">
-                                {recentEntries.map((entry) => (
-                                    <div className="analytics-session-row" key={entry.entryId}>
-                                        <div>
-                                            <strong>{entry.taskTitle}</strong>
-                                            <small>{entry.projectName}</small>
-                                        </div>
-                                        <span>{new Intl.DateTimeFormat('ru-RU', {
-                                            day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
-                                        }).format(new Date(entry.startedAt))}</span>
-                                        <span>{entry.active ? 'Идёт' : entry.endedAt
-                                            ? timeLabel.format(new Date(entry.endedAt))
-                                            : '—'}</span>
-                                        <strong>{formatDuration(entry.durationMs)}</strong>
-                                    </div>
-                                ))}
-                            </div>
-                        ) : <p className="analytics-empty">Сессий за этот период пока нет.</p>}
-                    </section>
                 </>
             )}
         </section>

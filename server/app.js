@@ -4,14 +4,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import HttpError from './errors/http-error.js';
-import router from './routes/index.js';
+import { createRouter } from './routes/index.js';
 
-export function createApp() {
+export function createApp(options = {}) {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
   app.use(cors());
 
-  app.use('/api', router);
+  app.use('/api', createRouter(options));
 
   const serverDirectory = dirname(fileURLToPath(import.meta.url));
   const clientDist = [

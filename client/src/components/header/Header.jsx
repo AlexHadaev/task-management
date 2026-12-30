@@ -1,10 +1,12 @@
 import { formatDuration } from '../../utils/utils.js';
 import { observer } from 'mobx-react-lite';
 import {useContext, useEffect, useState} from "react";
+import {useNavigate} from "react-router-dom";
 import {Context} from "../../main.jsx";
 
 const Header = observer(() => {
-    const {store} = useContext(Context);
+    const {store, authStore} = useContext(Context);
+    const navigate = useNavigate();
     const [now, setNow] = useState(Date.now());
 
     useEffect(() => {
@@ -28,6 +30,12 @@ const Header = observer(() => {
                   <strong>{formatDuration(activeElapsed, true)}</strong>
                   <button className="stop-button" onClick={() => store.stopTimer()} aria-label="Остановить таймер">■</button>
               </div>
+          )}
+          {authStore.user && (
+              <button className="logout-button" onClick={() => {
+                  authStore.logout();
+                  navigate('/login', {replace: true});
+              }}>Выйти</button>
           )}
       </header>
     );

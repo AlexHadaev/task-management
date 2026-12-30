@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import request from 'supertest';
 import { createApp } from '../app.js';
 
-const app = createApp({ sequelize: {}, models: {} });
+const app = createApp({ sequelize: {}, models: {}, authRequired: false });
 
 function createTimerHarness() {
   const project = { id: 1, name: 'Проект', toJSON() { return { id: this.id, name: this.name }; } };
@@ -45,7 +45,7 @@ function createTimerHarness() {
   };
   const sequelize = { transaction: async (callback) => callback({ LOCK: { UPDATE: 'UPDATE' } }) };
 
-  return { app: createApp({ sequelize, models }), state, entries };
+  return { app: createApp({ sequelize, models, authRequired: false }), state, entries };
 }
 
 function createCategoryHarness() {
@@ -91,7 +91,7 @@ function createCategoryHarness() {
     },
   };
   const sequelize = { transaction: async (callback) => callback({}) };
-  return { app: createApp({ sequelize, models }), categories, tasks };
+  return { app: createApp({ sequelize, models, authRequired: false }), categories, tasks };
 }
 
 test('health endpoint confirms API availability without a database connection', async () => {
