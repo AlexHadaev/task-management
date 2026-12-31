@@ -6,13 +6,13 @@ import { Context } from '../../main.jsx';
 export const SidebarPanel = observer(({
                                  selectedProjectId,
                                  setSelectedProjectId,
-                                 store,
                                  editingProject,
                                  setEditingProject,
                                  newProjectName,
                                  setNewProjectName
                              }) => {
     const {authStore} = useContext(Context);
+    const {store} = useContext(Context);
     const selectedProject = store.projects.find((project) => project.id === selectedProjectId);
     const projectMembers = selectedProject?.members || [];
     const saveProjectName = async (event) => {

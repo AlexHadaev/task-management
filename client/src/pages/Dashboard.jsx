@@ -14,14 +14,6 @@ export const Dashboard = observer(() => {
     });
     const [newProjectName, setNewProjectName] = useState('');
     const [editingProject, setEditingProject] = useState(null);
-    const [newTaskTitle, setNewTaskTitle] = useState('');
-    const [periodType, setPeriodType] = useState('week');
-    const [periodOffset, setPeriodOffset] = useState(0);
-    const [now, setNow] = useState(Date.now());
-
-    const reportRange = useMemo(() => getPeriodRange(periodType, periodOffset), [periodType, periodOffset]);
-    const periodLabel = formatPeriod(periodType, reportRange);
-
 
     useEffect(() => { store.loadWorkspace(); }, []);
 
@@ -40,24 +32,11 @@ export const Dashboard = observer(() => {
         }
     }, [selectedProjectId, store.loading, store.projects]);
 
-    useEffect(() => {
-        store.loadReport(reportRange.from, reportRange.to);
-        const refresh = setInterval(() => store.loadReport(reportRange.from, reportRange.to), 60000);
-        return () => clearInterval(refresh);
-    }, [reportRange.from, reportRange.to]);
-
-    useEffect(() => {
-        if (!store.activeTimer) return undefined;
-        setNow(Date.now());
-        const interval = setInterval(() => setNow(Date.now()), 1000);
-        return () => clearInterval(interval);
-    }, [store.activeTimer?.id]);
     return (
         <main className="dashboard">
             <SidebarPanel
                 selectedProjectId={selectedProjectId}
                 setSelectedProjectId={setSelectedProjectId}
-                store={store}
                 editingProject={editingProject}
                 setEditingProject={setEditingProject}
                 newProjectName={newProjectName}
@@ -67,18 +46,8 @@ export const Dashboard = observer(() => {
             <TaskArea
                 selectedProjectId={selectedProjectId}
                 setSelectedProjectId={setSelectedProjectId}
-                newTaskTitle={newTaskTitle}
-                setNewTaskTitle={setNewTaskTitle}
-                store={store}
-                now={now}
             />
-            <ReportPanel
-                store={store}
-                periodType={periodType}
-                setPeriodType={setPeriodType}
-                setPeriodOffset={setPeriodOffset}
-                periodLabel={periodLabel}
-            />
+            <ReportPanel/>
         </main>
   )
 })

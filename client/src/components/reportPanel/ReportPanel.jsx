@@ -1,14 +1,23 @@
 import {formatDuration} from "../../utils/utils.js";
 import { observer } from 'mobx-react-lite';
 import { Link } from 'react-router-dom';
+import {useContext, useEffect, useMemo, useState} from "react";
+import {Context} from "../../main.jsx";
+import {formatPeriod, getPeriodRange} from "../../utils/datePeriods.js";
 
-export const ReportPanel = observer(({
-                                store,
-                                periodType,
-                                setPeriodType,
-                                setPeriodOffset,
-                                periodLabel
-                            }) => {
+export const ReportPanel = observer(() => {
+    const {store} = useContext(Context);
+    const [periodType, setPeriodType] = useState('week');
+    const [periodOffset, setPeriodOffset] = useState(0);
+
+    const reportRange = useMemo(() => getPeriodRange(periodType, periodOffset), [periodType, periodOffset]);
+    const periodLabel = formatPeriod(periodType, reportRange);
+
+    useEffect(() => {
+        store.loadReport(reportRange.from, reportRange.to);
+        const refresh = setInterval(() => store.loadReport(reportRange.from, reportRange.to), 60000);
+        return () => clearInterval(refresh);
+    }, [reportRange.from, reportRange.to]);
 
     return (
         <aside className="report-panel panel">

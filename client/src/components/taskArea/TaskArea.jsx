@@ -1,26 +1,32 @@
-import {useEffect, useState} from "react";
-import { observer } from 'mobx-react-lite';
-import { formatClockDuration } from '../../utils/utils.js';
+import {useContext, useEffect, useMemo, useState} from "react";
+import {observer} from 'mobx-react-lite';
+import {formatClockDuration} from '../../utils/utils.js';
 import './taskArea.scss';
+import {TaskPageHeading} from "../taskPageHeading/TaskPageHeading.jsx";
+import {TaskExpandedImage} from "../taskExpandedImage/TaskExpandedImage.jsx";
+import {TaskCreateCategory} from "../taskCreateCategory/TaskCreateCategory.jsx";
+import {Context} from "../../main.jsx";
+
 export const TaskArea = observer(({
-                             selectedProjectId,
-                             newTaskTitle,
-                             setNewTaskTitle,
-                             store,
-                             now,
-                         }) => {
+                                      selectedProjectId,
+                                  }) => {
+    const {store} = useContext(Context);
+    const [now, setNow] = useState(Date.now());
+    const [newTaskTitle, setNewTaskTitle] = useState('');
     const [editingTaskId, setEditingTaskId] = useState(null);
     const [taskDraft, setTaskDraft] = useState(null);
     const [newTaskProjectId, setNewTaskProjectId] = useState('');
     const [newTaskCategoryId, setNewTaskCategoryId] = useState('');
-    const [newCategoryName, setNewCategoryName] = useState('');
     const [editingCategoryId, setEditingCategoryId] = useState(null);
     const [editingCategoryName, setEditingCategoryName] = useState('');
     const [draggingItem, setDraggingItem] = useState(null);
     const [dragTarget, setDragTarget] = useState(null);
     const [expandedImage, setExpandedImage] = useState(null);
-    const statusLabels = { todo: 'К выполнению', in_progress: 'В работе', done: 'Готово' };
-    const priorityLabels = { low: 'Низкий', medium: 'Обычный', high: 'Высокий' };
+    const [activeCategoryKey, setActiveCategoryKey] = useState('task-list');
+    const [categoryNavigationSticky, setCategoryNavigationSticky] = useState(() =>
+        window.localStorage.getItem('categoryNavigationSticky') !== 'false');
+    const statusLabels = {todo: 'К выполнению', in_progress: 'В работе', done: 'Готово'};
+    const priorityLabels = {low: 'Низкий', medium: 'Обычный', high: 'Высокий'};
     const getTaskImages = (task) => {
         if (!task?.imageData) return [];
         if (Array.isArray(task.imageData)) return task.imageData;
@@ -50,7 +56,7 @@ export const TaskArea = observer(({
     const handleTaskGroupDragOver = (event, groupKey) => {
         event.preventDefault();
         if (event.target.closest('.task-card, .task-group-heading')) return;
-        if (draggingItem?.type === 'task') updateDragTarget({ type: 'task-group', id: groupKey });
+        if (draggingItem?.type === 'task') updateDragTarget({type: 'task-group', id: groupKey});
     };
 
     const visibleTasks = selectedProjectId === null
@@ -77,6 +83,7 @@ export const TaskArea = observer(({
             if (uncategorized.length) {
                 groups.push({
                     key: `uncategorized-${project.id}`,
+                    projectId: project.id,
                     categoryId: null,
                     categoryName: 'Без категории',
                     projectName: project.name,
@@ -112,17 +119,12 @@ export const TaskArea = observer(({
         if (task) setNewTaskTitle('');
     };
 
-    const submitCategory = async (event) => {
-        event.preventDefault();
-        if (!selectedProjectId || !newCategoryName.trim()) return;
-        const category = await store.createCategory(selectedProjectId, newCategoryName.trim());
-        if (category) setNewCategoryName('');
-    };
+
 
     const submitCategoryEdit = async (event) => {
         event.preventDefault();
         if (!editingCategoryName.trim()) return;
-        const category = await store.updateCategory(editingCategoryId, { name: editingCategoryName.trim() });
+        const category = await store.updateCategory(editingCategoryId, {name: editingCategoryName.trim()});
         if (category) setEditingCategoryId(null);
     };
 
@@ -165,12 +167,12 @@ export const TaskArea = observer(({
             : -1;
         const insertAfter = targetTask
             && event.clientY >= event.currentTarget.getBoundingClientRect().top
-                + event.currentTarget.getBoundingClientRect().height / 2;
+            + event.currentTarget.getBoundingClientRect().height / 2;
         const insertAt = targetIndex === -1 ? destination.length : targetIndex + (insertAfter ? 1 : 0);
         destination.splice(insertAt, 0, draggedTask);
 
         const orderedTasks = [...projectCategories.map((category) => category.id), null]
-            .flatMap((categoryId) => groups.get(categoryId).map((task) => ({ id: task.id, categoryId })));
+            .flatMap((categoryId) => groups.get(categoryId).map((task) => ({id: task.id, categoryId})));
         store.reorderProjectTasks(projectId, orderedTasks);
     };
 
@@ -195,7 +197,7 @@ export const TaskArea = observer(({
         store.reorderProjectCategories(projectId, categories.map((item) => item.id));
     };
 
-    const updateTaskDraft = (key, value) => setTaskDraft((draft) => ({ ...draft, [key]: value }));
+    const updateTaskDraft = (key, value) => setTaskDraft((draft) => ({...draft, [key]: value}));
     const handleTaskImages = (event) => {
         const files = Array.from(event.target.files || []);
         event.target.value = '';
@@ -242,24 +244,36 @@ export const TaskArea = observer(({
     };
 
     useEffect(() => {
-        if (!expandedImage) return undefined;
-        const handleKeyDown = (event) => {
-            if (event.key === 'Escape') setExpandedImage(null);
-        };
-        document.addEventListener('keydown', handleKeyDown);
-        return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [expandedImage]);
+        if (!store.activeTimer) return undefined;
+        setNow(Date.now());
+        const interval = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(interval);
+    }, [store.activeTimer?.id]);
 
+    useEffect(() => {
+        setActiveCategoryKey('task-list');
+    }, [selectedProjectId]);
+
+    const toggleCategoryNavigation = () => {
+        setCategoryNavigationSticky((current) => {
+            const next = !current;
+            window.localStorage.setItem('categoryNavigationSticky', String(next));
+            return next;
+        });
+    };
+
+    const scrollToCategory = (event, anchorId) => {
+        event.preventDefault();
+        setActiveCategoryKey(anchorId);
+        document.getElementById(anchorId)?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+        });
+    };
 
     return (
         <section className="task-area">
-            <div className="page-heading">
-                <div>
-                    <span className="eyebrow">{selectedProject ? 'ПРОЕКТ' : 'ОБЗОР'}</span>
-                    <h2>{selectedProject?.name || 'Все задачи'}</h2>
-                </div>
-            </div>
-
+            <TaskPageHeading selectedProject={selectedProject}/>
             <form className="task-composer panel" onSubmit={submitTask}>
                 <span className="composer-plus">+</span>
                 <input
@@ -303,22 +317,55 @@ export const TaskArea = observer(({
                 <div className="task-list-tools">
                     <div className="legend"><span><i className="legend-dot todo-dot"/>К выполнению</span><span><i
                         className="legend-dot progress-dot"/>В работе</span></div>
-                    {selectedProject && (
-                        <form className="new-category-form" onSubmit={submitCategory}>
-                            <input
-                                aria-label="Название новой категории"
-                                placeholder="Новая категория"
-                                maxLength={80}
-                                value={newCategoryName}
-                                onChange={(event) => setNewCategoryName(event.target.value)}
-                            />
-                            <button type="submit" disabled={!newCategoryName.trim()}>+</button>
-                        </form>
-                    )}
+                    <TaskCreateCategory selectedProjectId={selectedProjectId} selectedProject={selectedProject} />
                 </div>
             </div>
 
-            <div className="task-list">
+            {taskGroups.length > 0 && (
+                <nav
+                    className={`category-navigation ${categoryNavigationSticky ? '' : 'is-static'}`}
+                    aria-label="Навигация по категориям"
+                >
+                    <button
+                        className="category-navigation-toggle"
+                        type="button"
+                        aria-label={categoryNavigationSticky
+                            ? 'Открепить навигацию категорий'
+                            : 'Закрепить навигацию категорий'}
+                        title={categoryNavigationSticky
+                            ? 'Открепить навигацию'
+                            : 'Закрепить навигацию'}
+                        onClick={toggleCategoryNavigation}
+                    >
+                        {categoryNavigationSticky ? '◆' : '◇'}
+                    </button>
+                    <a
+                        className={activeCategoryKey === 'task-list' ? 'active' : ''}
+                        href="#task-list"
+                        onClick={(event) => scrollToCategory(event, 'task-list')}
+                    >
+                        Все
+                    </a>
+                    {taskGroups.map((group) => {
+                        const anchorId = `task-group-${group.key}`;
+                        return (
+                            <a
+                                className={activeCategoryKey === anchorId ? 'active' : ''}
+                                href={`#${anchorId}`}
+                                key={group.key}
+                                onClick={(event) => scrollToCategory(event, anchorId)}
+                            >
+                                {selectedProjectId === null
+                                    ? `${group.categoryName} · ${group.projectName}`
+                                    : group.categoryName}
+                                <span>{group.tasks.length}</span>
+                            </a>
+                        );
+                    })}
+                </nav>
+            )}
+
+            <div className="task-list" id="task-list">
                 {store.loading && <div className="empty-state">Загружаем рабочее пространство…</div>}
                 {!store.loading && visibleTasks.length === 0 && (
                     <div className="empty-state panel">
@@ -331,6 +378,7 @@ export const TaskArea = observer(({
                     <div
                         className={`task-group ${dragTarget?.type === 'task-group' && dragTarget.id === group.key ? 'task-drop-target' : ''}`}
                         key={group.key}
+                        id={`task-group-${group.key}`}
                         onDragOver={(event) => handleTaskGroupDragOver(event, group.key)}
                         onDragLeave={(event) => {
                             if (!event.currentTarget.contains(event.relatedTarget)
@@ -346,7 +394,7 @@ export const TaskArea = observer(({
                                 group.categoryId !== null ? 'draggable-category' : '',
                                 draggingItem?.type === 'category' && draggingItem.id === group.categoryId ? 'is-dragging' : '',
                                 dragTarget?.type === 'category' && dragTarget.id === group.categoryId
-                                    || dragTarget?.type === 'task-group' && dragTarget.id === group.key
+                                || dragTarget?.type === 'task-group' && dragTarget.id === group.key
                                     ? 'drop-target'
                                     : '',
                             ].filter(Boolean).join(' ')}
@@ -358,7 +406,7 @@ export const TaskArea = observer(({
                                     event.preventDefault();
                                     return;
                                 }
-                                setDraggingItem({ type: 'category', id: group.categoryId });
+                                setDraggingItem({type: 'category', id: group.categoryId});
                                 event.dataTransfer.setData('text/plain', `category:${group.categoryId}`);
                                 event.dataTransfer.effectAllowed = 'move';
                             }}
@@ -366,9 +414,9 @@ export const TaskArea = observer(({
                             onDragOver={(event) => {
                                 event.preventDefault();
                                 if (draggingItem?.type === 'category' && draggingItem.id !== group.categoryId) {
-                                    updateDragTarget({ type: 'category', id: group.categoryId });
+                                    updateDragTarget({type: 'category', id: group.categoryId});
                                 } else if (draggingItem?.type === 'task') {
-                                    updateDragTarget({ type: 'task-group', id: group.key });
+                                    updateDragTarget({type: 'task-group', id: group.key});
                                 }
                             }}
                             onDrop={(event) => handleCategoryDrop(event, group.projectId, group.categoryId)}
@@ -387,9 +435,11 @@ export const TaskArea = observer(({
                                         onChange={(event) => setEditingCategoryName(event.target.value)}
                                     />
                                     <button type="submit" disabled={!editingCategoryName.trim()}
-                                            aria-label="Сохранить категорию">✓</button>
+                                            aria-label="Сохранить категорию">✓
+                                    </button>
                                     <button type="button" onClick={() => setEditingCategoryId(null)}
-                                            aria-label="Отменить переименование">×</button>
+                                            aria-label="Отменить переименование">×
+                                    </button>
                                 </form>
                             ) : (
                                 <span>{group.categoryName}</span>
@@ -398,241 +448,231 @@ export const TaskArea = observer(({
                             <span className="task-group-count">{group.tasks.length}</span>
                             {selectedProjectId !== null && group.categoryId !== null
                                 && editingCategoryId !== group.categoryId && (
-                                <div className="category-actions">
-                                    <button
-                                        type="button"
-                                        title="Переименовать категорию"
-                                        aria-label={`Переименовать категорию ${group.categoryName}`}
-                                        onClick={() => {
-                                            setEditingCategoryId(group.categoryId);
-                                            setEditingCategoryName(group.categoryName);
-                                        }}
-                                    >✎</button>
-                                    <button
-                                        type="button"
-                                        title="Удалить категорию"
-                                        aria-label={`Удалить категорию ${group.categoryName}`}
-                                        onClick={() => deleteCategory({
-                                            id: group.categoryId,
-                                            name: group.categoryName,
-                                        })}
-                                    >×</button>
-                                </div>
-                            )}
+                                    <div className="category-actions">
+                                        <button
+                                            type="button"
+                                            title="Переименовать категорию"
+                                            aria-label={`Переименовать категорию ${group.categoryName}`}
+                                            onClick={() => {
+                                                setEditingCategoryId(group.categoryId);
+                                                setEditingCategoryName(group.categoryName);
+                                            }}
+                                        >✎
+                                        </button>
+                                        <button
+                                            type="button"
+                                            title="Удалить категорию"
+                                            aria-label={`Удалить категорию ${group.categoryName}`}
+                                            onClick={() => deleteCategory({
+                                                id: group.categoryId,
+                                                name: group.categoryName,
+                                            })}
+                                        >×
+                                        </button>
+                                    </div>
+                                )}
                         </div>
                         {group.tasks.map((task) => {
-                    const isEditing = editingTaskId === task.id;
-                    const timerIsForTask = store.activeTimer?.taskId === task.id;
-                    const isDragTarget = dragTarget?.type === 'task' && dragTarget.id === task.id;
-                    return (
-                        <article
-                            className={[
-                                'task-card',
-                                'panel',
-                                task.status === 'done' ? 'task-done' : '',
-                                draggingItem?.type === 'task' && draggingItem.id === task.id ? 'is-dragging' : '',
-                                isDragTarget ? 'drop-target' : '',
-                            ].filter(Boolean).join(' ')}
-                            key={task.id}
-                            draggable={!isEditing}
-                            title={!isEditing ? 'Перетащите для сортировки или переноса в категорию' : undefined}
-                            onDragStart={(event) => {
-                                setDraggingItem({ type: 'task', id: task.id });
-                                event.dataTransfer.setData('text/plain', `task:${task.id}`);
-                                event.dataTransfer.effectAllowed = 'move';
-                            }}
-                            onDragEnd={clearDragState}
-                            onDragOver={(event) => {
-                                event.preventDefault();
-                                if (draggingItem?.type === 'task' && draggingItem.id !== task.id) {
-                                    updateDragTarget({ type: 'task', id: task.id });
-                                }
-                            }}
-                            onDrop={(event) => handleTaskDrop(event, group.categoryId, task)}
-                        >
-                            <div className="task-main-row">
+                            const isEditing = editingTaskId === task.id;
+                            const timerIsForTask = store.activeTimer?.taskId === task.id;
+                            const isDragTarget = dragTarget?.type === 'task' && dragTarget.id === task.id;
+                            return (
+                                <article
+                                    className={[
+                                        'task-card',
+                                        'panel',
+                                        task.status === 'done' ? 'task-done' : '',
+                                        draggingItem?.type === 'task' && draggingItem.id === task.id ? 'is-dragging' : '',
+                                        isDragTarget ? 'drop-target' : '',
+                                    ].filter(Boolean).join(' ')}
+                                    key={task.id}
+                                    draggable={!isEditing}
+                                    title={!isEditing ? 'Перетащите для сортировки или переноса в категорию' : undefined}
+                                    onDragStart={(event) => {
+                                        setDraggingItem({type: 'task', id: task.id});
+                                        event.dataTransfer.setData('text/plain', `task:${task.id}`);
+                                        event.dataTransfer.effectAllowed = 'move';
+                                    }}
+                                    onDragEnd={clearDragState}
+                                    onDragOver={(event) => {
+                                        event.preventDefault();
+                                        if (draggingItem?.type === 'task' && draggingItem.id !== task.id) {
+                                            updateDragTarget({type: 'task', id: task.id});
+                                        }
+                                    }}
+                                    onDrop={(event) => handleTaskDrop(event, group.categoryId, task)}
+                                >
+                                    <div className="task-main-row">
                     <span className={`status-mark status-${task.status}`} title={statusLabels[task.status]}>
                       {task.status === 'done' ? '✓' : task.status === 'in_progress' ? '◷' : ''}
                     </span>
-                                {isEditing ? (
-                                    <input
-                                        className="edit-title"
-                                        value={taskDraft.title}
-                                        onChange={(event) => updateTaskDraft('title', event.target.value)}
-                                        aria-label="Название задачи"
-                                    />
-                                ) : (
-                                    <div className="task-title-block">
-                                        <strong>{task.title}</strong>
-                                        <span
-                                            className="task-project-name">{task.project?.name || store.projects.find((project) => project.id === task.projectId)?.name}</span>
-                                    </div>
-                                )}
-                                <span className="task-timer-elapsed">
+                                        {isEditing ? (
+                                            <input
+                                                className="edit-title"
+                                                value={taskDraft.title}
+                                                onChange={(event) => updateTaskDraft('title', event.target.value)}
+                                                aria-label="Название задачи"
+                                            />
+                                        ) : (
+                                            <div className="task-title-block">
+                                                <strong>{task.title}</strong>
+                                                <span
+                                                    className="task-project-name">{task.project?.name || store.projects.find((project) => project.id === task.projectId)?.name}</span>
+                                            </div>
+                                        )}
+                                        <span className="task-timer-elapsed">
                                     {formatClockDuration((task.durationMs || 0) + (timerIsForTask
-                                      ? now - new Date(store.activeTimer.startedAt).getTime()
-                                      : 0))}
+                                        ? now - new Date(store.activeTimer.startedAt).getTime()
+                                        : 0))}
                                 </span>
-                                <select
-                                    className={`status-select status-${task.status}`}
-                                    value={task.status}
-                                    onChange={(event) => store.updateTask(task.id, {status: event.target.value})}
-                                    aria-label="Статус задачи"
-                                >
-                                    {Object.entries(statusLabels).map(([value, label]) => <option value={value}
-                                                                                                  key={value}>{label}</option>)}
-                                </select>
-                                {!isEditing && (
-                                    <span
-                                        className={`priority-badge priority-${task.priority}`}>{priorityLabels[task.priority]}</span>
-                                )}
-                                {timerIsForTask ? (
-                                    <button className="timer-button timer-active" onClick={() => store.stopTimer()}
-                                            title="Остановить таймер">■</button>
-                                ) : (
-                                    <button
-                                        className="timer-button"
-                                        onClick={() => store.startTimer(task.id)}
-                                        disabled={Boolean(store.activeTimer)}
-                                        title={store.activeTimer ? 'Сначала остановите активный таймер' : 'Запустить таймер'}
-                                    >▶</button>
-                                )}
-                                <button
-                                    className="task-action"
-                                    title={isEditing ? 'Отмена' : 'Редактировать задачу'}
-                                    onClick={() => {
-                                        if (isEditing) {
-                                            setEditingTaskId(null);
-                                            setTaskDraft(null);
-                                        } else {
-                                            setEditingTaskId(task.id);
-                                            setTaskDraft({
-                                                title: task.title,
-                                                description: task.description || '',
-                                                images: getTaskImages(task),
-                                                dueDate: task.dueDate || '',
-                                                priority: task.priority,
-                                                categoryId: task.categoryId || '',
-                                            });
-                                        }
-                                    }}
-                                >{isEditing ? '×' : '✎'}</button>
-                                <button
-                                    className="task-action delete-task"
-                                    title="Удалить задачу"
-                                    disabled={timerIsForTask}
-                                    onClick={() => window.confirm(`Удалить задачу «${task.title}»?`) && store.deleteTask(task.id)}
-                                >×
-                                </button>
-                            </div>
-                            {isEditing ? (
-                                <div className="task-edit-panel">
+                                        <select
+                                            className={`status-select status-${task.status}`}
+                                            value={task.status}
+                                            onChange={(event) => store.updateTask(task.id, {status: event.target.value})}
+                                            aria-label="Статус задачи"
+                                        >
+                                            {Object.entries(statusLabels).map(([value, label]) => <option value={value}
+                                                                                                          key={value}>{label}</option>)}
+                                        </select>
+                                        {!isEditing && (
+                                            <span
+                                                className={`priority-badge priority-${task.priority}`}>{priorityLabels[task.priority]}</span>
+                                        )}
+                                        {timerIsForTask ? (
+                                            <button className="timer-button timer-active"
+                                                    onClick={() => store.stopTimer()}
+                                                    title="Остановить таймер">■</button>
+                                        ) : (
+                                            <button
+                                                className="timer-button"
+                                                onClick={() => store.startTimer(task.id)}
+                                                disabled={Boolean(store.activeTimer)}
+                                                title={store.activeTimer ? 'Сначала остановите активный таймер' : 'Запустить таймер'}
+                                            >▶</button>
+                                        )}
+                                        <button
+                                            className="task-action"
+                                            title={isEditing ? 'Отмена' : 'Редактировать задачу'}
+                                            onClick={() => {
+                                                if (isEditing) {
+                                                    setEditingTaskId(null);
+                                                    setTaskDraft(null);
+                                                } else {
+                                                    setEditingTaskId(task.id);
+                                                    setTaskDraft({
+                                                        title: task.title,
+                                                        description: task.description || '',
+                                                        images: getTaskImages(task),
+                                                        dueDate: task.dueDate || '',
+                                                        priority: task.priority,
+                                                        categoryId: task.categoryId || '',
+                                                    });
+                                                }
+                                            }}
+                                        >{isEditing ? '×' : '✎'}</button>
+                                        <button
+                                            className="task-action delete-task"
+                                            title="Удалить задачу"
+                                            disabled={timerIsForTask}
+                                            onClick={() => window.confirm(`Удалить задачу «${task.title}»?`) && store.deleteTask(task.id)}
+                                        >×
+                                        </button>
+                                    </div>
+                                    {isEditing ? (
+                                        <div className="task-edit-panel">
                       <textarea
                           placeholder="Описание задачи"
                           value={taskDraft.description}
                           onChange={(event) => updateTaskDraft('description', event.target.value)}
                       />
-                                    <div className="task-image-editor">
-                                        {!!taskDraft.images?.length && (
-                                            <div className="task-image-preview-list">
-                                                {taskDraft.images.map((image, index) => (
-                                                    <div className="task-image-preview" key={`${index}-${image.slice(-16)}`}>
-                                                        <img src={image} alt={`Изображение задачи ${index + 1}`}/>
+                                            <div className="task-image-editor">
+                                                {!!taskDraft.images?.length && (
+                                                    <div className="task-image-preview-list">
+                                                        {taskDraft.images.map((image, index) => (
+                                                            <div className="task-image-preview"
+                                                                 key={`${index}-${image.slice(-16)}`}>
+                                                                <img src={image}
+                                                                     alt={`Изображение задачи ${index + 1}`}/>
+                                                                <button
+                                                                    type="button"
+                                                                    title="Удалить изображение"
+                                                                    onClick={() => setTaskDraft((draft) => ({
+                                                                        ...draft,
+                                                                        images: draft.images.filter((_, imageIndex) => imageIndex !== index),
+                                                                    }))}
+                                                                >×
+                                                                </button>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                                <label
+                                                    className={`task-image-upload ${taskDraft.images?.length >= 10 ? 'is-disabled' : ''}`}>
+                                                    <input type="file" accept="image/jpeg,image/png,image/webp"
+                                                           multiple disabled={taskDraft.images?.length >= 10}
+                                                           onChange={handleTaskImages}/>
+                                                    <span>＋ Добавить изображения</span>
+                                                </label>
+                                            </div>
+                                            <label>Срок <input type="date" value={taskDraft.dueDate}
+                                                               onChange={(event) => updateTaskDraft('dueDate', event.target.value)}/></label>
+                                            <label>Приоритет
+                                                <select value={taskDraft.priority}
+                                                        onChange={(event) => updateTaskDraft('priority', event.target.value)}>
+                                                    {Object.entries(priorityLabels).map(([value, label]) => <option
+                                                        value={value} key={value}>{label}</option>)}
+                                                </select>
+                                            </label>
+                                            <label>Категория
+                                                <select value={taskDraft.categoryId}
+                                                        onChange={(event) => updateTaskDraft('categoryId', event.target.value)}>
+                                                    <option value="">Без категории</option>
+                                                    {store.categories
+                                                        .filter((category) => category.projectId === task.projectId)
+                                                        .map((category) => <option value={category.id}
+                                                                                   key={category.id}>{category.name}</option>)}
+                                                </select>
+                                            </label>
+                                            <button className="primary-button"
+                                                    onClick={() => saveTask(task.id)}>Сохранить
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <div className="task-meta">
+                                                {task.description &&
+                                                    <span className="task-description">{task.description}</span>}
+                                                {task.dueDate && <span
+                                                    className="due-date">◷ {new Intl.DateTimeFormat('ru-RU').format(new Date(`${task.dueDate}T00:00:00`))}</span>}
+                                            </div>
+                                            {getTaskImages(task).length > 0 && (
+                                                <div className="task-image">
+                                                    {getTaskImages(task).map((image, index) => (
                                                         <button
                                                             type="button"
-                                                            title="Удалить изображение"
-                                                            onClick={() => setTaskDraft((draft) => ({
-                                                                ...draft,
-                                                                images: draft.images.filter((_, imageIndex) => imageIndex !== index),
-                                                            }))}
-                                                        >×</button>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                        <label className={`task-image-upload ${taskDraft.images?.length >= 10 ? 'is-disabled' : ''}`}>
-                                            <input type="file" accept="image/jpeg,image/png,image/webp"
-                                                   multiple disabled={taskDraft.images?.length >= 10}
-                                                   onChange={handleTaskImages}/>
-                                            <span>＋ Добавить изображения</span>
-                                        </label>
-                                    </div>
-                                    <label>Срок <input type="date" value={taskDraft.dueDate}
-                                                       onChange={(event) => updateTaskDraft('dueDate', event.target.value)}/></label>
-                                    <label>Приоритет
-                                        <select value={taskDraft.priority}
-                                                onChange={(event) => updateTaskDraft('priority', event.target.value)}>
-                                            {Object.entries(priorityLabels).map(([value, label]) => <option
-                                                value={value} key={value}>{label}</option>)}
-                                        </select>
-                                    </label>
-                                    <label>Категория
-                                        <select value={taskDraft.categoryId}
-                                                onChange={(event) => updateTaskDraft('categoryId', event.target.value)}>
-                                            <option value="">Без категории</option>
-                                            {store.categories
-                                                .filter((category) => category.projectId === task.projectId)
-                                                .map((category) => <option value={category.id}
-                                                                           key={category.id}>{category.name}</option>)}
-                                        </select>
-                                    </label>
-                                    <button className="primary-button" onClick={() => saveTask(task.id)}>Сохранить
-                                    </button>
-                                </div>
-                            ) : (
-                                <>
-                                    <div className="task-meta">
-                                        {task.description && <span className="task-description">{task.description}</span>}
-                                        {task.dueDate && <span
-                                            className="due-date">◷ {new Intl.DateTimeFormat('ru-RU').format(new Date(`${task.dueDate}T00:00:00`))}</span>}
-                                    </div>
-                                    {getTaskImages(task).length > 0 && (
-                                        <div className="task-image">
-                                            {getTaskImages(task).map((image, index) => (
-                                                <button
-                                                    type="button"
-                                                    className="task-image-expand"
-                                                    key={`${index}-${image.slice(-16)}`}
-                                                    onClick={() => setExpandedImage({
-                                                        src: image,
-                                                        alt: `Изображение задачи ${task.title}, ${index + 1}`,
-                                                    })}
-                                                    title="Открыть изображение"
-                                                >
-                                                    <img src={image} alt={`Изображение задачи ${task.title}, ${index + 1}`}/>
-                                                </button>
-                                            ))}
-                                        </div>
+                                                            className="task-image-expand"
+                                                            key={`${index}-${image.slice(-16)}`}
+                                                            onClick={() => setExpandedImage({
+                                                                src: image,
+                                                                alt: `Изображение задачи ${task.title}, ${index + 1}`,
+                                                            })}
+                                                            title="Открыть изображение"
+                                                        >
+                                                            <img src={image}
+                                                                 alt={`Изображение задачи ${task.title}, ${index + 1}`}/>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </>
                                     )}
-                                </>
-                            )}
-                        </article>
-                    );
+                                </article>
+                            );
                         })}
                     </div>
                 ))}
             </div>
-            {expandedImage && (
-                <div
-                    className="task-image-modal"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label="Просмотр изображения задачи"
-                    onClick={() => setExpandedImage(null)}
-                >
-                    <button
-                        type="button"
-                        className="task-image-modal-close"
-                        aria-label="Закрыть просмотр"
-                        onClick={() => setExpandedImage(null)}
-                    >×</button>
-                    <img
-                        src={expandedImage.src}
-                        alt={expandedImage.alt}
-                        onClick={(event) => event.stopPropagation()}
-                    />
-                </div>
-            )}
+            <TaskExpandedImage expandedImage={expandedImage} setExpandedImage={setExpandedImage}/>
         </section>
 
     )

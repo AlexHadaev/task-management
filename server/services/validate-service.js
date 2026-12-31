@@ -5,6 +5,32 @@ const taskStatuses = new Set(['todo', 'in_progress', 'done']);
 const taskPriorities = new Set(['low', 'medium', 'high']);
 
 class ValidateService {
+    validateCredentials(body, registration = false) {
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            throw new HttpError(400, 'Ожидаются данные аккаунта');
+        }
+
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            throw new HttpError(400, 'Укажите корректный адрес электронной почты');
+        }
+        if (typeof body.password !== 'string'
+            || body.password.length < 8
+            || Buffer.byteLength(body.password, 'utf8') > 72) {
+            throw new HttpError(400, 'Пароль должен содержать не менее 8 символов и не более 72 байт');
+        }
+
+        let name;
+        if (registration) {
+            name = typeof body.name === 'string' ? body.name.trim() : '';
+            if (!name || name.length > 80) {
+                throw new HttpError(400, 'Имя должно содержать от 1 до 80 символов');
+            }
+        }
+
+        return { name, email, password: body.password };
+    }
+
     ensureIntegerId(value, label) {
         const id = Number(value);
         if (!Number.isSafeInteger(id) || id < 1) throw new HttpError(400, `Некорректный ${label}`);
