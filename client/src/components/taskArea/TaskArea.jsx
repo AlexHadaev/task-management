@@ -22,6 +22,8 @@ export const TaskArea = observer(({
     const [draggingItem, setDraggingItem] = useState(null);
     const [dragTarget, setDragTarget] = useState(null);
     const [expandedImage, setExpandedImage] = useState(null);
+    const [commentDrafts, setCommentDrafts] = useState({});
+    const [expandedTaskIds, setExpandedTaskIds] = useState([]);
     const [activeCategoryKey, setActiveCategoryKey] = useState('task-list');
     const [categoryNavigationSticky, setCategoryNavigationSticky] = useState(() =>
         window.localStorage.getItem('categoryNavigationSticky') !== 'false');
@@ -29,14 +31,21 @@ export const TaskArea = observer(({
     const priorityLabels = {low: 'Низкий', medium: 'Обычный', high: 'Высокий'};
     const getTaskImages = (task) => {
         if (!task?.imageData) return [];
-        if (Array.isArray(task.imageData)) return task.imageData;
+        if (Array.isArray(task.imageData)) return task.imageData.map((image, index) =>
+            typeof image === 'string'
+                ? {name: `Изображение ${index + 1}`, data: image}
+                : {name: image.name || `Изображение ${index + 1}`, data: image.data || ''});
         if (typeof task.imageData !== 'string') return [];
         try {
             const parsed = JSON.parse(task.imageData);
-            return Array.isArray(parsed) ? parsed : [];
+            if (!Array.isArray(parsed)) return [];
+            return parsed.map((image, index) =>
+                typeof image === 'string'
+                    ? {name: `Изображение ${index + 1}`, data: image}
+                    : {name: image.name || `Изображение ${index + 1}`, data: image.data || ''});
         } catch {
             return /^data:image\/(jpeg|png|webp);base64,/i.test(task.imageData)
-                ? [task.imageData]
+                ? [{name: 'Изображение 1', data: task.imageData}]
                 : [];
         }
     };
@@ -101,6 +110,7 @@ export const TaskArea = observer(({
             dueDate: taskDraft.dueDate || null,
             priority: taskDraft.priority,
             categoryId: taskDraft.categoryId ? Number(taskDraft.categoryId) : null,
+            assigneeId: taskDraft.assigneeId ? Number(taskDraft.assigneeId) : null,
         });
         if (saved) {
             setEditingTaskId(null);
@@ -198,6 +208,10 @@ export const TaskArea = observer(({
     };
 
     const updateTaskDraft = (key, value) => setTaskDraft((draft) => ({...draft, [key]: value}));
+    const toggleTaskDetails = (taskId) => setExpandedTaskIds((current) =>
+        current.includes(taskId)
+            ? current.filter((id) => id !== taskId)
+            : [...current, taskId]);
     const handleTaskImages = (event) => {
         const files = Array.from(event.target.files || []);
         event.target.value = '';
@@ -234,7 +248,10 @@ export const TaskArea = observer(({
                     }
                     setTaskDraft((draft) => ({
                         ...draft,
-                        images: [...(draft.images || []), imageData].slice(0, 10),
+                        images: [
+                            ...(draft.images || []),
+                            {name: file.name.replace(/\.[^.]+$/, '') || 'Изображение', data: imageData},
+                        ].slice(0, 10),
                     }));
                 };
                 image.src = reader.result;
@@ -474,6 +491,7 @@ export const TaskArea = observer(({
                         </div>
                         {group.tasks.map((task) => {
                             const isEditing = editingTaskId === task.id;
+                            const isDetailsExpanded = expandedTaskIds.includes(task.id);
                             const timerIsForTask = store.activeTimer?.taskId === task.id;
                             const isDragTarget = dragTarget?.type === 'task' && dragTarget.id === task.id;
                             return (
@@ -566,6 +584,7 @@ export const TaskArea = observer(({
                                                         dueDate: task.dueDate || '',
                                                         priority: task.priority,
                                                         categoryId: task.categoryId || '',
+                                                        assigneeId: task.assigneeId || task.assignee?.id || '',
                                                     });
                                                 }
                                             }}
@@ -577,6 +596,16 @@ export const TaskArea = observer(({
                                             onClick={() => window.confirm(`Удалить задачу «${task.title}»?`) && store.deleteTask(task.id)}
                                         >×
                                         </button>
+                                        {!isEditing && (
+                                            <button
+                                                type="button"
+                                                className="task-details-button"
+                                                aria-expanded={isDetailsExpanded}
+                                                onClick={() => toggleTaskDetails(task.id)}
+                                            >
+                                                {isDetailsExpanded ? 'Свернуть' : 'Подробнее'}
+                                            </button>
+                                        )}
                                     </div>
                                     {isEditing ? (
                                         <div className="task-edit-panel">
@@ -590,9 +619,28 @@ export const TaskArea = observer(({
                                                     <div className="task-image-preview-list">
                                                         {taskDraft.images.map((image, index) => (
                                                             <div className="task-image-preview"
-                                                                 key={`${index}-${image.slice(-16)}`}>
-                                                                <img src={image}
+                                                                 key={`${index}-${image.data?.slice(-16)}`}>
+                                                                <img src={typeof image === 'string' ? image : image.data}
                                                                      alt={`Изображение задачи ${index + 1}`}/>
+                                                                <input
+                                                                    className="task-image-name"
+                                                                    value={typeof image === 'string' ? `Изображение ${index + 1}` : image.name}
+                                                                    maxLength={120}
+                                                                    onChange={(event) => setTaskDraft((draft) => ({
+                                                                        ...draft,
+                                                                        images: draft.images.map((item, imageIndex) =>
+                                                                            imageIndex === index
+                                                                                ? {
+                                                                                    name: event.target.value,
+                                                                                    data: typeof item === 'string' ? item : item.data,
+                                                                                }
+                                                                                : typeof item === 'string'
+                                                                                    ? {name: `Изображение ${imageIndex + 1}`, data: item}
+                                                                                    : item),
+                                                                    }))}
+                                                                    aria-label={`Название изображения ${index + 1}`}
+                                                                    placeholder="Название изображения"
+                                                                />
                                                                 <button
                                                                     type="button"
                                                                     title="Удалить изображение"
@@ -633,6 +681,14 @@ export const TaskArea = observer(({
                                                                                    key={category.id}>{category.name}</option>)}
                                                 </select>
                                             </label>
+                                            <label>Исполнитель
+                                                <select value={taskDraft.assigneeId}
+                                                        onChange={(event) => updateTaskDraft('assigneeId', event.target.value)}>
+                                                    <option value="">Не назначен</option>
+                                                    {(store.projects.find((project) => project.id === task.projectId)?.members || [])
+                                                        .map((member) => <option value={member.id} key={member.id}>{member.name}</option>)}
+                                                </select>
+                                            </label>
                                             <button className="primary-button"
                                                     onClick={() => saveTask(task.id)}>Сохранить
                                             </button>
@@ -640,28 +696,79 @@ export const TaskArea = observer(({
                                     ) : (
                                         <>
                                             <div className="task-meta">
-                                                {task.description &&
-                                                    <span className="task-description">{task.description}</span>}
                                                 {task.dueDate && <span
                                                     className="due-date">◷ {new Intl.DateTimeFormat('ru-RU').format(new Date(`${task.dueDate}T00:00:00`))}</span>}
+                                                {(task.assignee || task.assigneeId) && <span className="task-assignee">
+                                                    Исполнитель: {task.assignee?.name
+                                                        || (store.projects.find((project) => project.id === task.projectId)?.members || [])
+                                                            .find((member) => member.id === task.assigneeId)?.name
+                                                        || 'Пользователь'}
+                                                </span>}
                                             </div>
-                                            {getTaskImages(task).length > 0 && (
-                                                <div className="task-image">
-                                                    {getTaskImages(task).map((image, index) => (
-                                                        <button
-                                                            type="button"
-                                                            className="task-image-expand"
-                                                            key={`${index}-${image.slice(-16)}`}
-                                                            onClick={() => setExpandedImage({
-                                                                src: image,
-                                                                alt: `Изображение задачи ${task.title}, ${index + 1}`,
-                                                            })}
-                                                            title="Открыть изображение"
+                                            {isDetailsExpanded && (
+                                                <div className="task-details">
+                                                    {task.description && (
+                                                        <div className="task-description-block">
+                                                            <strong>Описание</strong>
+                                                            <span>{task.description}</span>
+                                                        </div>
+                                                    )}
+                                                    {getTaskImages(task).length > 0 && (
+                                                        <div className="task-image">
+                                                            {getTaskImages(task).map((image, index) => (
+                                                                <button
+                                                                    type="button"
+                                                                    className="task-image-expand"
+                                                                    key={`${index}-${image.data.slice(-16)}`}
+                                                                    onClick={() => setExpandedImage({
+                                                                        src: image.data,
+                                                                        alt: `${image.name} — ${task.title}`,
+                                                                    })}
+                                                                    title="Открыть изображение"
+                                                                >
+                                                                    <img src={image.data}
+                                                                         alt={`${image.name} — ${task.title}`}/>
+                                                                    <span>{image.name}</span>
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                    <div className="task-comments">
+                                                        <div className="task-comments-heading">
+                                                            <strong>Комментарии</strong>
+                                                        </div>
+                                                        {(task.comments || []).map((comment) => (
+                                                            <div className="task-comment" key={comment.id}>
+                                                                <strong>{comment.author?.name || 'Пользователь'}</strong>
+                                                                <span>{comment.text}</span>
+                                                            </div>
+                                                        ))}
+                                                        <form
+                                                            className="task-comment-form"
+                                                            onSubmit={async (event) => {
+                                                                event.preventDefault();
+                                                                const text = (commentDrafts[task.id] || '').trim();
+                                                                if (!text) return;
+                                                                const created = await store.createComment(task.id, text);
+                                                                if (created) setCommentDrafts((drafts) => ({...drafts, [task.id]: ''}));
+                                                            }}
                                                         >
-                                                            <img src={image}
-                                                                 alt={`Изображение задачи ${task.title}, ${index + 1}`}/>
-                                                        </button>
-                                                    ))}
+                                                            <textarea
+                                                                value={commentDrafts[task.id] || ''}
+                                                                onChange={(event) => setCommentDrafts((drafts) => ({
+                                                                    ...drafts,
+                                                                    [task.id]: event.target.value,
+                                                                }))}
+                                                                placeholder="Написать комментарий..."
+                                                                maxLength={5000}
+                                                            />
+                                                            <button
+                                                                type="submit"
+                                                                className="primary-button"
+                                                                disabled={!(commentDrafts[task.id] || '').trim()}
+                                                            >Отправить</button>
+                                                        </form>
+                                                    </div>
                                                 </div>
                                             )}
                                         </>

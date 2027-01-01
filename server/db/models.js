@@ -26,6 +26,18 @@ export function defineModels(sequelize) {
       allowNull: false,
       defaultValue: 'pending',
     },
+    emailVerifiedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+    emailVerificationTokenHash: {
+      type: DataTypes.STRING(64),
+      allowNull: true,
+    },
+    emailVerificationExpiresAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
     role: {
       type: DataTypes.STRING(20),
       allowNull: false,
@@ -104,6 +116,18 @@ export function defineModels(sequelize) {
       allowNull: false,
       defaultValue: 0,
     },
+    assigneeId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+  });
+
+  const TaskComment = sequelize.define('TaskComment', {
+    text: {
+      type: DataTypes.TEXT,
+      allowNull: false,
+      validate: { notEmpty: true },
+    },
   });
 
   const TimeEntry = sequelize.define('TimeEntry', {
@@ -166,8 +190,16 @@ export function defineModels(sequelize) {
   TimeEntry.belongsTo(Task, { as: 'task', foreignKey: { name: 'taskId', allowNull: false, onDelete: 'CASCADE' } });
   User.hasMany(TimeEntry, { as: 'timeEntries', foreignKey: 'userId' });
   TimeEntry.belongsTo(User, { as: 'user', foreignKey: 'userId' });
+  User.hasMany(Task, { as: 'assignedTasks', foreignKey: 'assigneeId' });
+  Task.belongsTo(User, { as: 'assignee', foreignKey: 'assigneeId' });
+  Task.belongsToMany(User, { through: 'TaskSubscriber', as: 'subscribers', foreignKey: 'taskId', otherKey: 'userId' });
+  User.belongsToMany(Task, { through: 'TaskSubscriber', as: 'subscribedTasks', foreignKey: 'userId', otherKey: 'taskId' });
+  Task.hasMany(TaskComment, { as: 'comments', foreignKey: { name: 'taskId', allowNull: false, onDelete: 'CASCADE' }, onDelete: 'CASCADE' });
+  TaskComment.belongsTo(Task, { as: 'task', foreignKey: { name: 'taskId', allowNull: false, onDelete: 'CASCADE' } });
+  User.hasMany(TaskComment, { as: 'taskComments', foreignKey: 'authorId', onDelete: 'CASCADE' });
+  TaskComment.belongsTo(User, { as: 'author', foreignKey: 'authorId' });
   User.hasOne(TimerState, { as: 'timerState', foreignKey: 'userId' });
   TimerState.belongsTo(User, { as: 'user', foreignKey: 'userId' });
 
-  return { User, Project, Category, Task, TimeEntry, TimerState, ProjectAccess };
+  return { User, Project, Category, Task, TaskComment, TimeEntry, TimerState, ProjectAccess };
 }

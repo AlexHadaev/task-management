@@ -9,6 +9,7 @@ import {Login} from "../pages/Login.jsx";
 import {Register} from "../pages/Register.jsx";
 import {AccessManagement} from "../pages/AccessManagement.jsx";
 import {AdminUsers} from "../pages/AdminUsers.jsx";
+import {ActivateEmail} from "../pages/ActivateEmail.jsx";
 import {Context} from "../main.jsx";
 
 export const DashboardRoutes = observer(() => {
@@ -21,6 +22,7 @@ export const DashboardRoutes = observer(() => {
                 <Route path="/login" element={<Login/>}/>
                 <Route path="/register" element={<Register/>}/>
             </Route>
+            <Route path="/activate" element={<ActivateEmail/>}/>
             <Route path="/" element={<ProtectedRoute/>}>
                 <Route index element={<Dashboard/>}/>
                 <Route path="/analytics" element={<Analytics/>}/>

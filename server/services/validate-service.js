@@ -102,14 +102,25 @@ class ValidateService {
                 if (!Array.isArray(images) || images.length > 10) {
                     throw new HttpError(400, 'К задаче можно прикрепить не более 10 изображений');
                 }
-                if (images.some((image) =>
-                    typeof image !== 'string'
-                    || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)
-                    || image.length > 900000
+                const normalizedImages = images.map((image, index) => {
+                    if (typeof image === 'string') {
+                        return {name: `Изображение ${index + 1}`, data: image};
+                    }
+                    if (!image || typeof image !== 'object') return null;
+                    const name = typeof image.name === 'string' ? image.name.trim() : '';
+                    return {
+                        name: name.slice(0, 120) || `Изображение ${index + 1}`,
+                        data: typeof image.data === 'string' ? image.data : '',
+                    };
+                });
+                if (normalizedImages.some((image) =>
+                    !image
+                    || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image.data)
+                    || image.data.length > 900000
                 )) {
                     throw new HttpError(400, 'Изображение должно быть в формате JPEG, PNG или WebP и не превышать 600 КБ');
                 }
-                result.imageData = JSON.stringify(images);
+                result.imageData = JSON.stringify(normalizedImages);
             }
         }
         if (Object.hasOwn(body, 'status')) {

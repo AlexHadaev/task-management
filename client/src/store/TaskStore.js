@@ -194,6 +194,44 @@ export class TaskStore {
     });
   }
 
+  async loadComments(taskId) {
+    return this.runRequest(async () => {
+      const { data } = await api.get(`/tasks/${taskId}/comments`);
+      runInAction(() => {
+        this.tasks = this.tasks.map((task) => task.id === taskId ? { ...task, comments: data } : task);
+      });
+      return data;
+    });
+  }
+
+  async createComment(taskId, text) {
+    return this.runRequest(async () => {
+      const { data } = await api.post(`/tasks/${taskId}/comments`, { text });
+      runInAction(() => {
+        this.tasks = this.tasks.map((task) => task.id === taskId
+          ? { ...task, comments: [...(task.comments || []), data] }
+          : task);
+      });
+      return data;
+    });
+  }
+
+  async subscribeTask(taskId) {
+    return this.runRequest(async () => {
+      await api.post(`/tasks/${taskId}/subscribers/me`);
+      await this.loadTasks();
+      return true;
+    });
+  }
+
+  async unsubscribeTask(taskId) {
+    return this.runRequest(async () => {
+      await api.delete(`/tasks/${taskId}/subscribers/me`);
+      await this.loadTasks();
+      return true;
+    });
+  }
+
   async loadTimer() {
     const { data } = await api.get('/timer');
     runInAction(() => { this.activeTimer = data.active; });

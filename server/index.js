@@ -35,6 +35,24 @@ if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET) < 32) {
         defaultValue: 'admin',
       });
     }
+    if (!userColumns.emailVerifiedAt) {
+      await queryInterface.addColumn(userTable, 'emailVerifiedAt', {
+        type: DataTypes.DATE,
+        allowNull: true,
+      });
+    }
+    if (!userColumns.emailVerificationTokenHash) {
+      await queryInterface.addColumn(userTable, 'emailVerificationTokenHash', {
+        type: DataTypes.STRING(64),
+        allowNull: true,
+      });
+    }
+    if (!userColumns.emailVerificationExpiresAt) {
+      await queryInterface.addColumn(userTable, 'emailVerificationExpiresAt', {
+        type: DataTypes.DATE,
+        allowNull: true,
+      });
+    }
     const projectColumns = await queryInterface.describeTable(projectTable);
     if (!projectColumns.ownerId) {
       await queryInterface.addColumn(projectTable, 'ownerId', {
@@ -95,6 +113,15 @@ if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET) < 32) {
       await queryInterface.addColumn(taskTable, 'imageData', {
         type: DataTypes.TEXT,
         allowNull: true,
+      });
+    }
+    if (!taskColumns.assigneeId) {
+      await queryInterface.addColumn(taskTable, 'assigneeId', {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        references: { model: userTable, key: 'id' },
+        onUpdate: 'CASCADE',
+        onDelete: 'SET NULL',
       });
     }
     const categoryColumns = await queryInterface.describeTable(categoryTable);

@@ -6,10 +6,11 @@ import { createProjectAccess } from '../services/project-access.js';
 const {ensureIntegerId} = validateService;
 const validateTask = validateService.validateTask.bind(validateService);
 export default class TaskControllers {
-    constructor(models, sequelize) {
+    constructor(models, sequelize, sendCommentEmail = null) {
         Object.assign(this, models);
         this.sequelize = sequelize;
         this.access = createProjectAccess(models);
+        this.sendCommentEmail = sendCommentEmail;
     }
 
     getAllTasks = async (req, res) => {
@@ -29,7 +30,19 @@ export default class TaskControllers {
         const [tasks, timeEntries] = await Promise.all([
             this.Task.findAll({
                 where,
-                include: [{model: this.Project, as: 'project'}, {model: this.Category, as: 'category'}],
+                include: [
+                    {model: this.Project, as: 'project'},
+                    {model: this.Category, as: 'category'},
+                    {model: this.User, as: 'assignee', attributes: ['id', 'name', 'email']},
+                    {model: this.User, as: 'subscribers', attributes: ['id', 'name', 'email'], through: {attributes: []}},
+                    {
+                        model: this.TaskComment,
+                        as: 'comments',
+                        include: [{model: this.User, as: 'author', attributes: ['id', 'name']}],
+                        separate: true,
+                        order: [['createdAt', 'ASC']],
+                    },
+                ],
                 order: [['sortOrder', 'ASC'], ['createdAt', 'DESC']],
             }),
             this.TimeEntry.findAll({
@@ -54,7 +67,20 @@ export default class TaskControllers {
     createTask = async (req, res) => {
         const values = validateTask(req.body);
         if (!values.projectId) throw new HttpError(400, 'Необходимо выбрать проект');
-        await this.access.findAccessibleProject(values.projectId, req.user);
+        const project = await this.access.findAccessibleProject(values.projectId, req.user);
+        if (req.body.assigneeId !== undefined && req.body.assigneeId !== null) {
+            values.assigneeId = ensureIntegerId(req.body.assigneeId, 'идентификатор исполнителя');
+            const assignee = await this.User.findByPk(values.assigneeId);
+            if (!assignee) throw new HttpError(404, 'Пользователь не найден');
+            if (project.ownerId !== values.assigneeId && this.ProjectAccess) {
+                const membership = await this.ProjectAccess.findOne({
+                    where: { projectId: values.projectId, userId: values.assigneeId, status: 'approved' },
+                });
+                if (!membership) throw new HttpError(400, 'Исполнитель должен быть участником проекта');
+            }
+        } else if (req.body.assigneeId === null) {
+            values.assigneeId = null;
+        }
         if (values.categoryId !== undefined && values.categoryId !== null) {
             const category = await this.Category.findByPk(values.categoryId);
             if (!category || category.projectId !== values.projectId) {
@@ -113,8 +139,24 @@ export default class TaskControllers {
     updateTask = async (req, res) => {
         const task = await this.Task.findByPk(ensureIntegerId(req.params.id, 'идентификатор задачи'));
         if (!task) throw new HttpError(404, 'Задача не найдена');
-        await this.access.findAccessibleProject(task.projectId, req.user);
+        const project = await this.access.findAccessibleProject(task.projectId, req.user);
         const updates = validateTask(req.body, true);
+        if (Object.hasOwn(req.body, 'assigneeId')) {
+            updates.assigneeId = req.body.assigneeId === null
+                ? null
+                : ensureIntegerId(req.body.assigneeId, 'идентификатор исполнителя');
+            if (updates.assigneeId !== null) {
+                const assignee = await this.User.findByPk(updates.assigneeId);
+                if (!assignee) throw new HttpError(404, 'Пользователь не найден');
+                const assigneeProjectId = updates.projectId || task.projectId;
+                if (project.ownerId !== updates.assigneeId && this.ProjectAccess) {
+                    const membership = await this.ProjectAccess.findOne({
+                        where: { projectId: assigneeProjectId, userId: updates.assigneeId, status: 'approved' },
+                    });
+                    if (!membership) throw new HttpError(400, 'Исполнитель должен быть участником проекта');
+                }
+            }
+        }
         if (!Object.keys(updates).length) throw new HttpError(400, 'Нет данных для обновления');
         if (updates.projectId) await this.access.findAccessibleProject(updates.projectId, req.user);
         const categoryId = updates.categoryId === undefined ? task.categoryId : updates.categoryId;
@@ -137,6 +179,94 @@ export default class TaskControllers {
         const activeEntry = await this.TimeEntry.findOne({ where: { taskId, endedAt: null } });
         if (activeEntry) throw new HttpError(409, 'Сначала остановите таймер задачи');
         await task.destroy();
+        res.status(204).end();
+    }
+
+    getComments = async (req, res) => {
+        const taskId = ensureIntegerId(req.params.id, 'идентификатор задачи');
+        const task = await this.Task.findByPk(taskId);
+        if (!task) throw new HttpError(404, 'Задача не найдена');
+        await this.access.findAccessibleProject(task.projectId, req.user);
+        const comments = await this.TaskComment.findAll({
+            where: { taskId },
+            include: [{ model: this.User, as: 'author', attributes: ['id', 'name'] }],
+            order: [['createdAt', 'ASC']],
+        });
+        res.json(comments);
+    }
+
+    createComment = async (req, res) => {
+        const taskId = ensureIntegerId(req.params.id, 'идентификатор задачи');
+        const task = await this.Task.findByPk(taskId);
+        if (!task) throw new HttpError(404, 'Задача не найдена');
+        await this.access.findAccessibleProject(task.projectId, req.user);
+        if (!req.user) throw new HttpError(401, 'Требуется авторизация');
+        const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+        if (!text) throw new HttpError(400, 'Введите текст комментария');
+        if (text.length > 5000) throw new HttpError(400, 'Комментарий не должен превышать 5000 символов');
+
+        const comment = await this.TaskComment.create({
+            taskId,
+            authorId: req.user?.id || null,
+            text,
+        });
+        const author = req.user ? await this.User.findByPk(req.user.id) : null;
+        const [project, memberships] = await Promise.all([
+            this.Project.findByPk(task.projectId),
+            this.ProjectAccess
+                ? this.ProjectAccess.findAll({
+                    where: { projectId: task.projectId, status: 'approved' },
+                    include: [{ model: this.User, as: 'user', attributes: ['id', 'name', 'email'] }],
+                })
+                : [],
+        ]);
+        let assignee = null;
+        if (task.assigneeId) assignee = await this.User.findByPk(task.assigneeId);
+        const owner = project?.ownerId ? await this.User.findByPk(project.ownerId) : null;
+
+        const recipients = new Map();
+        if (owner && owner.id !== req.user?.id && owner.email) recipients.set(owner.id, owner);
+        for (const membership of memberships) {
+            const member = membership.user;
+            if (member && member.id !== req.user?.id && member.email) recipients.set(member.id, member);
+        }
+        if (assignee && assignee.id !== req.user?.id && assignee.email) recipients.set(assignee.id, assignee);
+
+        if (this.sendCommentEmail) {
+            const taskUrl = `${process.env.APP_URL || 'http://localhost:5173'}#/`;
+            await Promise.allSettled([...recipients.values()].map((recipient) => this.sendCommentEmail({
+                to: recipient.email,
+                recipientName: recipient.name,
+                authorName: author?.name || 'Пользователь',
+                taskTitle: task.title,
+                text,
+                taskUrl,
+            })));
+        }
+
+        const result = await this.TaskComment.findByPk(comment.id, {
+            include: [{ model: this.User, as: 'author', attributes: ['id', 'name'] }],
+        });
+        res.status(201).json(result);
+    }
+
+    subscribe = async (req, res) => {
+        const taskId = ensureIntegerId(req.params.id, 'идентификатор задачи');
+        const task = await this.Task.findByPk(taskId);
+        if (!task) throw new HttpError(404, 'Задача не найдена');
+        await this.access.findAccessibleProject(task.projectId, req.user);
+        if (!req.user) throw new HttpError(401, 'Требуется авторизация');
+        if (typeof task.addSubscriber === 'function') await task.addSubscriber(req.user.id);
+        res.status(204).end();
+    }
+
+    unsubscribe = async (req, res) => {
+        const taskId = ensureIntegerId(req.params.id, 'идентификатор задачи');
+        const task = await this.Task.findByPk(taskId);
+        if (!task) throw new HttpError(404, 'Задача не найдена');
+        await this.access.findAccessibleProject(task.projectId, req.user);
+        if (!req.user) throw new HttpError(401, 'Требуется авторизация');
+        if (typeof task.removeSubscriber === 'function') await task.removeSubscriber(req.user.id);
         res.status(204).end();
     }
 
